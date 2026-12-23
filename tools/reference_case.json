@@ -1,0 +1,37 @@
+{
+  "case": {
+    "title": "PP centre-gated disc lid, 2 cavities",
+    "material": "PP",
+    "geometry": {
+      "type": "disc",
+      "R": 0.06,
+      "h": 0.002
+    },
+    "T_melt": 230,
+    "T_mould": 30,
+    "t_fill": 1.0,
+    "p_hold": 35000000,
+    "t_pack": 3.0,
+    "t_close": 1.0,
+    "t_eject": 1.0,
+    "n_cav": 2,
+    "Cf": 1.0
+  },
+  "expected": {
+    "Q_cm3_s": 22.61946710584651,
+    "m_Pa_sn": 6651.903275378681,
+    "s_f_mm": 0.3,
+    "h_eff_mm": 1.4000000000000001,
+    "gammadot_w_1_s": 283.56605800214817,
+    "eta_Pa_s": 200.58584997221922,
+    "p_gate_MPa": 7.863503055433064,
+    "F_clamp_t": 2.1453088489202647,
+    "t_cool_s": 4.475940175799926,
+    "t_cycle_s": 10.475940175799927,
+    "parts_per_h": 687.2891481981204,
+    "V_shot_cm3": 45.23893421169302,
+    "S_l_pct": 0.44005847953216143,
+    "sigma_surf_MPa": -13.5,
+    "sigma_core_MPa": 6.75
+  }
+}

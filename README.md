@@ -1,0 +1,217 @@
+# Simplified Physics-Based Digital Twin for Injection Molding
+
+**ME455 — Manufacturing of Polymeric Structures · METU · Fall 2026–2027**
+**Project 2.4 · Group 1**
+
+| Group member | Student ID |
+|---|---|
+| Ahmed Emad Malek | 2326841 |
+| Hasan Mücahit Akdoğan | 2518454 |
+
+An interactive educational dashboard for the injection-moulding cycle. It walks through
+**filling → packing → cooling → ejection**, computes the process variables at each stage from
+simplified engineering models, and lets the user change the processing parameters and watch the
+predicted response through virtual sensors, live graphs and a schematic process animation.
+
+---
+
+## 1. Running it
+
+Open `index.html` in a modern browser. There is **no build step and no package to install**.
+
+Because the dashboard loads `data/materials.json` with `fetch`, most browsers need it to be served
+over HTTP rather than opened from the file system:
+
+```bash
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+**Software dependencies**
+
+| Component | Requirement |
+|---|---|
+| Dashboard | Any browser with ES modules and `<canvas>` (Chrome / Edge / Firefox / Safari, 2021+). No libraries, no CDN. |
+| Local server | Python 3.8+ (`http.server`), or any static file server |
+| Validator | Python 3.8+, standard library only |
+
+---
+
+## 2. What the model calculates
+
+Everything below is computed in `js/physics.js`. The same equations are implemented independently
+in `tools/validate.py`, and the two agree to one part in 10⁶ on the reference case.
+
+### Melt rheology (Ch. 3)
+
+```
+η = m(T)·γ̇^(n−1)          m(T) = m₀·exp(−a·(T − T₀))
+```
+
+`m₀, n, a, T₀` are the course Table 3.1 power-law constants (PP, PS, PE-HD, PE-LD, PVC).
+
+### Filling (Ch. 6b)
+
+Film-gated strip (rectangular plate, width `W`, flow length `L`):
+
+```
+γ̇_w = [2(2n+1)/n]·Q/(W·h²)      τ_w = m·γ̇_w^n
+Δp   = (2L/h)·τ_w               F_clamp = ½·p_gate·A_proj
+```
+
+Centre-gated disc (radius `R`):
+
+```
+γ̇_w(r) = (2n+1)·Q/(n·π·r·h²)
+p_gate  = (2m/h)·[(2n+1)Q/(nπh²)]^n · R^(1−n)/(1−n)
+F_clamp = [(1−n)/(3−n)]·π·R²·p_gate
+```
+
+**Frozen-layer correction.** Pure isothermal theory under-predicts the filling pressure because it
+ignores the skin that solidifies while the cavity fills. The model narrows the flow channel to
+
+```
+h_eff = h − 2·s_f          s_f = C_f·√(α·t_fill)
+```
+
+`C_f` is adjustable in the interface. Setting `C_f = 0` recovers the plain isothermal course result,
+which makes the size of the correction visible rather than hidden.
+
+### Cooling (Ch. 6)
+
+One-dimensional slab, **full wall thickness** `h` — the convention used in the course:
+
+```
+t_cool = h²/(π²α)·ln[(8/π²)·(T_M − T_W)/(T_D − T_W)]
+T̄(t)   = T_W + (8/π²)(T_M − T_W)·exp(−π²·α·t/h²)
+```
+
+### Cycle and output
+
+```
+t_cycle = t_close + t_fill + t_pack + t_cool + t_eject
+parts/h = 3600·n_cav / t_cycle
+```
+
+### Shrinkage (Ch. 6c, simplified PvT)
+
+Specific volume is a linearised two-branch curve (solid below the transition temperature, melt
+above it) with a constant isothermal compressibility `κ`:
+
+```
+S_v = [v(T_nf) − v(25 °C)] / v(T_nf) − κ·p_hold         S_l ≈ S_v/3
+```
+
+This reproduces the two trends that matter — more holding pressure gives less shrinkage, a higher
+no-flow temperature gives more — without fitting a full Tait equation.
+
+### Frozen-in residual stress (Ch. 6c)
+
+```
+σ(z) = E·α_L·ΔT·(1/3 − z²/s²)      s = h/2
+surface = −⅔·E·α_L·ΔT   (compression)
+core    = +⅓·E·α_L·ΔT   (tension)
+```
+
+Surface compression is exactly twice the core tension, which the plot shows directly.
+
+---
+
+## 3. Calculated vs schematic
+
+The brief asks for this distinction to be explicit, so it is marked on screen:
+
+| | |
+|---|---|
+| **Calculated** (green badge) | filling pressure, shear rate, viscosity, clamp force, cooling time, cycle time, output, shot volume, shrinkage, residual stress, mean part temperature, pressure profile along the flow path, and the **levels and phase durations** of the cavity-pressure trace |
+| **Schematic** (grey badge) | the mould cross-section drawing, the melt-front arrows, and the **shape** of the packing-pressure decay between the computed levels |
+
+---
+
+## 4. Assumptions
+
+1. Isothermal power-law flow in a thin channel; inertia, elasticity and gravity neglected.
+2. Thermal effects during filling enter only through the effective thickness `h_eff`.
+3. Cooling is one-dimensional through the wall, with constant `α` and a constant mould-wall temperature.
+4. The part is full at the moment of switchover; no runner system is modelled.
+5. Shrinkage uses a linearised specific-volume curve with constant compressibility, not a Tait fit.
+6. Residual stress assumes a fully constrained parabolic temperature profile and purely elastic response.
+7. Material properties are representative values for the polymer class, not measured data for a specific grade.
+
+## 5. Limitations
+
+- Because filling is isothermal, the predicted pressure is a **lower bound**; a real machine needs more.
+- No weld lines, air traps, sink marks, warpage direction, fibre orientation or mould deflection.
+- Single material, single cavity geometry, no hot runner and no sequential valve gating.
+- Shrinkage is a trend indicator, not a dimensional prediction — do not size a tool from it.
+- It is a teaching and process-monitoring aid, not a substitute for a 3-D filling simulation.
+
+---
+
+## 6. Reproducing the reference example
+
+The stored case is a **PP centre-gated disc lid, R = 60 mm, h = 2 mm, 2 cavities**, moulded at
+230 °C melt / 30 °C mould, 1.0 s fill, 35 MPa hold, 3 s packing.
+
+```bash
+python3 tools/validate.py
+```
+
+Expected output:
+
+```
+  quantity                 computed       expected
+  --------------------------------------------------------------
+  Q_cm3_s                   22.6195        22.6195   ok
+  m_Pa_sn                 6651.9033      6651.9033   ok
+  s_f_mm                     0.3000         0.3000   ok
+  h_eff_mm                   1.4000         1.4000   ok
+  gammadot_w_1_s           283.5661       283.5661   ok
+  eta_Pa_s                 200.5858       200.5858   ok
+  p_gate_MPa                 7.8635         7.8635   ok
+  F_clamp_t                  2.1453         2.1453   ok
+  t_cool_s                   4.4759         4.4759   ok
+  t_cycle_s                 10.4759        10.4759   ok
+  parts_per_h              687.2891       687.2891   ok
+  V_shot_cm3                45.2389        45.2389   ok
+  S_l_pct                    0.4401         0.4401   ok
+  sigma_surf_MPa           -13.5000       -13.5000   ok
+  sigma_core_MPa             6.7500         6.7500   ok
+
+  RESULT: all values reproduce the stored reference.
+```
+
+To see the same case in the dashboard, select **PP**, cavity type **Centre-gated disc**, R = 60 mm,
+h = 2.0 mm, 2 cavities, melt 230 °C, mould 30 °C, fill 1.0 s, hold 35 MPa, packing 3.0 s. The tiles
+show 7.9 MPa peak filling pressure, 2.1 t clamp force, 4.48 s cooling and 687 parts/h.
+
+`python3 tools/validate.py --write` regenerates the stored expected values after a model change.
+
+---
+
+## 7. Repository layout
+
+```
+index.html              dashboard page
+css/style.css           styling
+js/physics.js           all engineering models (pure functions)
+js/charts.js            dependency-free canvas plotting
+js/animation.js         schematic mould cross-section
+js/app.js               UI wiring, presets, case comparison
+data/materials.json     power-law, thermal, PvT and mechanical data + sources
+tools/validate.py       recomputes the reference case and checks it
+tools/reference_case.json   the stored reference case and expected values
+```
+
+## 8. Using it for the two-case comparison
+
+Set up a case, press **Store as Case A**, change one parameter, press **Store as Case B**. The
+comparison table and the overlaid cavity-pressure curves then show both. Useful pairs:
+
+| Vary | What to look for |
+|---|---|
+| Wall thickness 1.5 → 3 mm | cooling time grows with `h²`, output collapses, filling pressure falls |
+| Fill time 0.3 → 2 s | shear-thinning versus frozen-layer growth — pressure is non-monotonic |
+| Melt temperature 210 → 260 °C | `m(T)` falls exponentially, so pressure and clamp force fall |
+| Holding pressure 10 → 80 MPa | shrinkage falls towards zero, clamp force unchanged |
+| PP versus PS | `n` and `a` differ, so the same geometry needs very different pressure |

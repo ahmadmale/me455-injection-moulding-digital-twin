@@ -1,0 +1,280 @@
+/* app.js - UI wiring for the ME455 injection-moulding digital twin. */
+import * as P from './physics.js';
+import { plot, gauge, fit } from './charts.js';
+import { drawMould } from './animation.js';
+
+const $ = id => document.getElementById(id);
+const C = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let DB, MAT, caseA = null, caseB = null, playing = true, tNow = 0, lastFrame = 0;
+
+const PRESETS = {
+  'Thin-wall lid (PP)':      { mat:'PP',   cav:'disc',  R:60, h:1.2, Tm:245, Tw:30, tf:0.6, ph:45, tp:3,  ncav:4, ton:150 },
+  'Thick plate (PP)':        { mat:'PP',   cav:'strip', L:150, W:80, h:4.0, Tm:230, Tw:40, tf:2.0, ph:30, tp:6, ncav:1, ton:150 },
+  'PS housing':              { mat:'PS',   cav:'strip', L:120, W:60, h:2.0, Tm:220, Tw:45, tf:1.0, ph:40, tp:4, ncav:2, ton:200 },
+  'PE-HD container':         { mat:'PE-HD',cav:'disc',  R:70, h:2.5, Tm:240, Tw:25, tf:1.2, ph:35, tp:4, ncav:2, ton:250 },
+  'PVC (narrow window)':     { mat:'PVC',  cav:'strip', L:100, W:50, h:2.0, Tm:195, Tw:40, tf:1.5, ph:50, tp:5, ncav:1, ton:200 },
+  'Short-shot risk':         { mat:'PS',   cav:'strip', L:200, W:60, h:0.8, Tm:185, Tw:20, tf:0.3, ph:20, tp:2, ncav:1, ton:150 }
+};
+
+init();
+
+async function init() {
+  DB = await (await fetch('data/materials.json')).json();
+  const sel = $('mat');
+  Object.entries(DB.materials).forEach(([k, v]) => sel.add(new Option(v.name, k)));
+  sel.value = 'PP';
+
+  $('presets').innerHTML = Object.keys(PRESETS).map(k => `<button data-p="${k}">${k}</button>`).join('');
+  $('presets').onclick = e => { const k = e.target.dataset.p; if (k) applyPreset(PRESETS[k]); };
+
+  ['mat','cav','L','W','R','h','ncav','Tm','Tw','tf','ph','tp','tc','te','ton','cf']
+    .forEach(id => { $(id).addEventListener('input', () => { if (id==='cav') toggleGeo(); render(); }); });
+
+  $('play').onclick = () => { playing = !playing; $('play').classList.toggle('on', playing);
+    $('play').textContent = playing ? '▶ Play cycle' : '❚❚ Paused'; };
+  $('scrub').addEventListener('input', () => { playing = false; $('play').classList.remove('on');
+    $('play').textContent = '❚❚ Paused'; tNow = (+$('scrub').value/1000) * totalTime(solveNow()); render(); });
+
+  const R = solveNow();
+  $('toFill').onclick = () => jump(r => r.t_fill * 0.45);
+  $('toPack').onclick = () => jump(r => r.t_fill);
+  $('toCool').onclick = () => jump(r => r.t_fill + r.t_pack);
+  $('toEnd').onclick  = () => jump(r => r.t_fill + r.t_pack + r.t_cool);
+
+  $('saveA').onclick = () => { caseA = snapshot(); render(); };
+  $('saveB').onclick = () => { caseB = snapshot(); render(); };
+  $('clearAB').onclick = () => { caseA = caseB = null; render(); };
+
+  window.addEventListener('resize', render);
+  toggleGeo(); render();
+  requestAnimationFrame(loop);
+}
+
+function jump(fn) { playing = false; $('play').classList.remove('on'); $('play').textContent = '❚❚ Paused';
+  tNow = fn(solveNow()); render(); }
+
+function toggleGeo() {
+  const d = $('cav').value === 'disc';
+  $('discGeo').style.display = d ? '' : 'none';
+  $('stripGeo').style.display = d ? 'none' : '';
+}
+
+function inputs() {
+  const key = $('mat').value;
+  MAT = DB.materials[key];
+  const type = $('cav').value;
+  const geo = type === 'disc'
+    ? { type, R: +$('R').value / 1000, h: +$('h').value / 1000 }
+    : { type, L: +$('L').value / 1000, W: +$('W').value / 1000, h: +$('h').value / 1000 };
+  return {
+    key, mat: MAT, geo,
+    T_melt: +$('Tm').value, T_mould: +$('Tw').value,
+    t_fill: +$('tf').value, p_hold: +$('ph').value * 1e6, t_pack: +$('tp').value,
+    t_close: +$('tc').value, t_eject: +$('te').value,
+    n_cav: Math.max(1, +$('ncav').value), Cf: +$('cf').value,
+    machine: { tonnage: +$('ton').value }
+  };
+}
+const solveNow = () => P.solve(inputs());
+const totalTime = r => r.t_fill + r.t_pack + r.t_cool + r.t_eject;
+
+function applyPreset(p) {
+  $('mat').value = p.mat; $('cav').value = p.cav; toggleGeo();
+  if (p.L) $('L').value = p.L; if (p.W) $('W').value = p.W; if (p.R) $('R').value = p.R;
+  $('h').value = p.h; $('Tm').value = p.Tm; $('Tw').value = p.Tw; $('tf').value = p.tf;
+  $('ph').value = p.ph; $('tp').value = p.tp; $('ncav').value = p.ncav; $('ton').value = p.ton;
+  tNow = 0; render();
+}
+
+function snapshot() {
+  const r = solveNow();
+  return { label: `${r.key} · h=${(r.geo.h*1000).toFixed(1)}mm · T_M=${r.T_melt}°C · t_fill=${r.t_fill}s · p_hold=${(r.p_hold/1e6).toFixed(0)}MPa`, r };
+}
+
+function loop(ts) {
+  if (playing) {
+    const r = solveNow(), T = totalTime(r);
+    const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;
+    tNow = (tNow + dt * (T / 7)) % T;              // one cycle animates in ~7 s
+    render();
+  }
+  lastFrame = ts;
+  requestAnimationFrame(loop);
+}
+
+/* ------------------------------------------------------------------ */
+function render() {
+  const r = solveNow();
+  const T = totalTime(r);
+  tNow = Math.min(tNow, T);
+  $('hV').textContent = (+$('h').value).toFixed(2) + ' mm';
+  $('TmV').textContent = $('Tm').value + ' °C';
+  $('TwV').textContent = $('Tw').value + ' °C';
+  $('tfV').textContent = (+$('tf').value).toFixed(2) + ' s';
+  $('phV').textContent = $('ph').value + ' MPa';
+  $('tpV').textContent = (+$('tp').value).toFixed(1) + ' s';
+  $('tonV').textContent = $('ton').value + ' t';
+  $('cfV').textContent = (+$('cf').value).toFixed(2);
+  $('scrub').value = Math.round(1000 * tNow / T);
+  $('matNote').innerHTML = `Power law m₀=${r.mat.m0.toExponential(1)} Pa·sⁿ, n=${r.mat.n},
+    a=${r.mat.a} 1/K, T₀=${r.mat.T0} °C · α=${r.mat.alpha.toExponential(1)} m²/s ·
+    no-flow ${r.mat.T_nf} °C · demould ${r.mat.T_eject} °C`;
+
+  renderTiles(r);
+  drawMould($('mould'), r, tNow);
+  renderPhaseBar(r);
+  renderPressure(r);
+  renderTemp(r);
+  renderFlow(r);
+  renderStress(r);
+  renderFlags(r);
+  renderCompare(r);
+  renderAssumptions(r);
+}
+
+function tile(k, v, u, cls, badge) {
+  return `<div class="tile ${cls||''}"><span class="badge ${badge||'b-calc'}">${badge==='b-schem'?'schematic':'calculated'}</span>
+    <div class="k">${k}</div><div class="v">${v}<span class="u">${u||''}</span></div></div>`;
+}
+function renderTiles(r) {
+  const pNow = traceAt(r, tNow);
+  $('tiles').innerHTML =
+    tile('Cavity pressure (live)', (pNow/1e6).toFixed(1), 'MPa', 'sensor') +
+    tile('Peak filling pressure', (r.p_gate/1e6).toFixed(1), 'MPa') +
+    tile('Clamp force', r.F_clamp_t.toFixed(1), 't') +
+    tile('Cooling time', r.coolingValid ? r.t_cool.toFixed(2) : '—', 's') +
+    tile('Cycle time', r.t_cycle.toFixed(2), 's') +
+    tile('Output', r.shotsPerHour.toFixed(0), 'parts/h') +
+    tile('Shot volume', (r.V_shot*1e6).toFixed(1), 'cm³') +
+    tile('Wall shear rate', r.gammadot_w.toFixed(0), '1/s') +
+    tile('Melt viscosity', r.eta.toFixed(0), 'Pa·s') +
+    tile('Linear shrinkage', (r.S_l*100).toFixed(2), '%');
+}
+
+function traceAt(r, t) {
+  const pts = r.trace.pts;
+  if (t >= r.trace.t_end) return 0;
+  const i = Math.min(pts.length - 1, Math.max(0, Math.round(t / r.trace.t_end * (pts.length - 1))));
+  return pts[i].p;
+}
+
+function renderPhaseBar(r) {
+  const T = totalTime(r);
+  const seg = [['Filling', r.t_fill, '#ffb020'], ['Packing', r.t_pack, '#ff7a59'],
+               ['Cooling', r.t_cool, '#35d6e8'], ['Ejection', r.t_eject, '#5be07a']];
+  $('phasebar').innerHTML = seg.map(([n, d, c]) =>
+    `<div title="${n} ${d.toFixed(2)} s" style="width:${100*d/T}%;background:${c}"></div>`).join('');
+}
+
+function renderPressure(r) {
+  const s = [{ pts: r.trace.pts.map(p => [p.t, p.p/1e6]), color: C('--amber'), width: 2.4,
+               fill: 'rgba(255,176,32,.10)' }];
+  if (caseA) s.push({ pts: caseA.r.trace.pts.map(p => [p.t, p.p/1e6]), color: C('--cyan'), width: 1.6, dash: [5,4] });
+  if (caseB) s.push({ pts: caseB.r.trace.pts.map(p => [p.t, p.p/1e6]), color: C('--violet'), width: 1.6, dash: [5,4] });
+  plot($('chP'), {
+    height: 210, series: s, xlabel: 'time (s)', ylabel: 'cavity pressure (MPa)',
+    marker: tNow, markerY: traceAt(r, tNow)/1e6,
+    bands: [
+      { from: 0, to: r.t_fill, color: 'rgba(255,176,32,.09)', label: 'fill' },
+      { from: r.t_fill, to: r.t_fill + r.t_pack, color: 'rgba(255,122,89,.09)', label: 'pack' },
+      { from: r.t_fill + r.t_pack, to: r.trace.t_end, color: 'rgba(53,214,232,.07)', label: 'cool' }
+    ]
+  });
+}
+
+function renderTemp(r) {
+  const T = r.t_cool * 1.15 || 1;
+  const pts = []; for (let i = 0; i <= 120; i++) { const t = T*i/120; pts.push([t, r.meanTempAt(t)]); }
+  const s = [{ pts, color: C('--cyan'), width: 2.4, fill: 'rgba(53,214,232,.09)' }];
+  plot($('chT'), {
+    height: 210, series: s, xlabel: 'cooling time (s)', ylabel: 'mean part T (°C)',
+    ymin: r.T_mould - 5,
+    notes: [{ text: `demould ${r.T_eject} °C`, x: T*0.52, y: r.T_eject + 6, color: C('--amber') },
+            { text: `t_cool = ${r.t_cool.toFixed(2)} s`, x: 0, y: r.T_melt*0.92, color: C('--dim'), dx: 6 }],
+    marker: Math.max(0, tNow - r.t_fill - r.t_pack)
+  });
+}
+
+function renderFlow(r) {
+  const n = 80, Lp = r.flowLength, pts = [];
+  for (let i = 0; i <= n; i++) {
+    const x = Lp * i / n;
+    pts.push([x*1000, Math.max(0, r.pressureAlongFlow(r.geo.type === 'disc' ? Math.max(x, Lp*0.02) : x))/1e6]);
+  }
+  if (r.geo.type === 'disc') pts.reverse();
+  plot($('chX'), { height: 190, series: [{ pts, color: C('--green'), width: 2.4, fill: 'rgba(91,224,122,.10)' }],
+    xlabel: r.geo.type === 'disc' ? 'radius from gate (mm)' : 'distance from gate (mm)',
+    ylabel: 'melt pressure (MPa)' });
+}
+
+function renderStress(r) {
+  const s = r.residual, n = 60, pts = [];
+  for (let i = 0; i <= n; i++) { const z = -s.s + 2*s.s*i/n; pts.push([z*1000, s.sigma(z)/1e6]); }
+  plot($('chS'), { height: 190, series: [{ pts, color: C('--red'), width: 2.4 }],
+    xlabel: 'position through wall z (mm)', ylabel: 'σ (MPa)',
+    notes: [{ text: `surface ${(s.surface/1e6).toFixed(1)} MPa`, x: -s.s*1000, y: s.surface/1e6, dx: 4, dy: -8, color: C('--dim') },
+            { text: `core +${(s.core/1e6).toFixed(1)} MPa`, x: 0, y: s.core/1e6, dy: -9, align: 'center', color: C('--dim') }] });
+}
+
+function renderFlags(r) {
+  $('flags').innerHTML = r.flags.map(f => `<li class="${f.level}">${f.msg}</li>`).join('');
+}
+
+function renderCompare(r) {
+  const panel = $('cmpPanel');
+  if (!caseA && !caseB) { panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  const rows = [
+    ['Peak filling pressure (MPa)', x => (x.p_gate/1e6).toFixed(1)],
+    ['Clamp force (t)',             x => x.F_clamp_t.toFixed(1)],
+    ['Wall shear rate (1/s)',       x => x.gammadot_w.toFixed(0)],
+    ['Melt viscosity (Pa·s)',       x => x.eta.toFixed(0)],
+    ['Cooling time (s)',            x => x.t_cool.toFixed(2)],
+    ['Cycle time (s)',              x => x.t_cycle.toFixed(2)],
+    ['Output (parts/h)',            x => x.shotsPerHour.toFixed(0)],
+    ['Linear shrinkage (%)',        x => (x.S_l*100).toFixed(2)],
+    ['Surface residual stress (MPa)', x => (x.residual.surface/1e6).toFixed(1)]
+  ];
+  const cols = [['Current', r], caseA && ['Case A', caseA.r], caseB && ['Case B', caseB.r]].filter(Boolean);
+  $('cmp').innerHTML =
+    `<tr><th>Quantity</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr>` +
+    rows.map(([lab, fn]) => `<tr><td>${lab}</td>${cols.map((c,i) =>
+      `<td class="${i?'':'d'}">${fn(c[1])}</td>`).join('')}</tr>`).join('');
+  $('cmpNote').innerHTML = [caseA && `<b>Case A:</b> ${caseA.label}`, caseB && `<b>Case B:</b> ${caseB.label}`]
+    .filter(Boolean).join('<br>');
+}
+
+function renderAssumptions(r) {
+  const g = r.geo.type === 'disc'
+    ? `γ̇_w(r) = (2n+1)·Q /(n·π·r·h²)
+p_gate   = (2m/h)·[(2n+1)Q/(nπh²)]ⁿ · R^(1−n)/(1−n)
+F_clamp  = [(1−n)/(3−n)]·πR²·p_gate`
+    : `γ̇_w = [2(2n+1)/n]·Q /(W·h²)
+τ_w  = m·γ̇_wⁿ ,   Δp = (2L/h)·τ_w
+F_clamp = ½·p_gate·A_proj`;
+  $('assume').innerHTML = `
+    <b>What the twin calculates</b> — filling pressure, wall shear rate, viscosity, clamp force,
+    cooling time, cycle time, output, shrinkage and frozen-in residual stress. These are marked
+    <span style="color:var(--calc)">calculated</span>. The mould cross-section and the shape of the
+    packing-pressure decay are <span style="color:var(--schem)">schematic</span>.
+    <div class="eq">η = m(T)·γ̇^(n−1),   m(T) = m₀·exp(−a(T−T₀))</div>
+    <div class="eq">${g}</div>
+    <div class="eq">t_cool = h²/(π²α)·ln[(8/π²)·(T_M−T_W)/(T_D−T_W)]
+T̄(t)   = T_W + (8/π²)(T_M−T_W)·exp(−π²αt/h²)</div>
+    <div class="eq">S_v = [v(T_nf)−v(25)]/v(T_nf) − κ·p_hold ,  S_l ≈ S_v/3
+σ(z) = E·α_L·ΔT·(1/3 − z²/s²),  s = h/2</div>
+    <b>Assumptions</b>
+    <ul style="margin:6px 0 0 0;padding-left:18px">
+      <li>Isothermal power-law flow in a thin channel; inertia and elasticity neglected.</li>
+      <li>The solidified skin is handled only through an effective thickness h_eff = h − 2·C_f√(αt_fill)
+          (currently s_f = ${(r.s_f*1000).toFixed(2)} mm, h_eff = ${(r.h_eff*1000).toFixed(2)} mm).</li>
+      <li>Cooling is one-dimensional through the wall, with constant α and a constant mould-wall temperature.</li>
+      <li>Shrinkage uses a linearised two-branch specific-volume curve with a constant compressibility,
+          not a Tait PvT fit; it is an indication of trend, not a dimensional prediction.</li>
+      <li>Residual stress assumes a fully constrained parabolic temperature profile and elastic response.</li>
+      <li>No runner system, no fountain-flow or fibre-orientation effects, no mould deflection, single material.</li>
+    </ul>
+    <b>Limitations</b> — because filling is treated as isothermal, the predicted pressure is a lower bound;
+    real machines need more. The model cannot predict weld lines, air traps, sink marks or warpage direction.
+    It is an educational process-monitoring aid, not a replacement for a full 3-D filling simulation.`;
+}

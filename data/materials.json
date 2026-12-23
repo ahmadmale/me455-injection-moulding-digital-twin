@@ -1,0 +1,62 @@
+{
+  "_about": "Material data for the ME455 simplified injection-moulding digital twin.",
+  "_sources": {
+    "power_law": "Power-law constants m0, n, a, T0 are the ME455 Ch.3 (Melt Rheology) Table 3.1 values used in the course: eta = m(T)*gammadot^(n-1), m(T) = m0*exp(-a*(T-T0)), T in degC.",
+    "thermal": "Thermal diffusivity alpha, demoulding temperature T_eject and no-flow temperature T_nf are representative handbook values for the polymer class, not measured data.",
+    "pvt": "Specific-volume model is a linearised two-branch fit (solid / melt) with a constant isothermal compressibility kappa. It is a teaching simplification, not a Tait fit.",
+    "mechanical": "E and alpha_L are representative room-temperature values used only for the frozen-in residual-stress estimate."
+  },
+  "materials": {
+    "PP": {
+      "name": "Polypropylene (PP)",
+      "m0": 7.5e3, "n": 0.38, "a": 0.004, "T0": 200,
+      "alpha": 9.0e-8,
+      "T_melt_range": [200, 280], "T_mould_range": [20, 60],
+      "T_nf": 165, "T_eject": 90,
+      "v25": 1.105, "beta_s": 2.5e-4, "T_t": 165, "dv_t": 0.075, "beta_m": 7.5e-4, "kappa": 5.0e-10,
+      "E": 1.5e9, "alpha_L": 100e-6,
+      "rho_melt": 750
+    },
+    "PS": {
+      "name": "Polystyrene (PS)",
+      "m0": 2.8e4, "n": 0.28, "a": 0.025, "T0": 170,
+      "alpha": 7.5e-8,
+      "T_melt_range": [180, 260], "T_mould_range": [20, 70],
+      "T_nf": 100, "T_eject": 80,
+      "v25": 0.957, "beta_s": 2.0e-4, "T_t": 100, "dv_t": 0.0, "beta_m": 5.5e-4, "kappa": 2.5e-10,
+      "E": 3.2e9, "alpha_L": 70e-6,
+      "rho_melt": 945
+    },
+    "PE-HD": {
+      "name": "High-density polyethylene (PE-HD)",
+      "m0": 2.0e4, "n": 0.41, "a": 0.002, "T0": 180,
+      "alpha": 1.1e-7,
+      "T_melt_range": [200, 280], "T_mould_range": [20, 60],
+      "T_nf": 133, "T_eject": 100,
+      "v25": 1.047, "beta_s": 3.0e-4, "T_t": 133, "dv_t": 0.105, "beta_m": 8.5e-4, "kappa": 6.0e-10,
+      "E": 1.0e9, "alpha_L": 150e-6,
+      "rho_melt": 760
+    },
+    "PE-LD": {
+      "name": "Low-density polyethylene (PE-LD)",
+      "m0": 6.0e3, "n": 0.39, "a": 0.013, "T0": 160,
+      "alpha": 1.2e-7,
+      "T_melt_range": [180, 250], "T_mould_range": [20, 50],
+      "T_nf": 110, "T_eject": 85,
+      "v25": 1.085, "beta_s": 4.0e-4, "T_t": 110, "dv_t": 0.090, "beta_m": 9.0e-4, "kappa": 7.0e-10,
+      "E": 0.25e9, "alpha_L": 200e-6,
+      "rho_melt": 770
+    },
+    "PVC": {
+      "name": "Rigid PVC",
+      "m0": 1.7e4, "n": 0.26, "a": 0.019, "T0": 180,
+      "alpha": 7.0e-8,
+      "T_melt_range": [170, 205], "T_mould_range": [20, 60],
+      "T_nf": 85, "T_eject": 70,
+      "v25": 0.725, "beta_s": 1.6e-4, "T_t": 85, "dv_t": 0.0, "beta_m": 4.5e-4, "kappa": 2.0e-10,
+      "E": 3.0e9, "alpha_L": 70e-6,
+      "rho_melt": 1300,
+      "T_degrade": 210
+    }
+  }
+}
