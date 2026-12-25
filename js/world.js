@@ -12,6 +12,15 @@ export const PARTS = {};          /* part id -> the object you can look at */
    Seamless surfaces so the hall and the machine read as real materials
    rather than coloured boxes. They are AI-generated (Gemini), tiled here. */
 const TL = new THREE.TextureLoader();
+/* a matching normal map, so a flat face catches light like real relief */
+function nrm(name, rx = 1, ry = 1) {
+  const t = TL.load('assets/nrm/' + name + '_n.jpg');
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.anisotropy = 8;
+  return t;
+}
+
 function tex(file, rx, ry, aniso = 8) {
   const t = TL.load('assets/tex/' + file);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -50,29 +59,29 @@ const mat = (color, metalness, roughness, o = {}) =>
   new THREE.MeshStandardMaterial({ color, metalness, roughness, ...o });
 
 const M = {
-  base:    mat(0xe6eaf0, 0.45, 0.58, { map: TX.paint(3) }),
-  steel:   mat(0xb9c2cf, 0.82, 0.30, { map: TX.steel(2) }),
+  base:    mat(0xe6eaf0, 0.45, 0.58, { map: TX.paint(3), normalMap: nrm('paint', 3, 3), normalScale: new THREE.Vector2(0.7, 0.7) }),
+  steel:   mat(0xb9c2cf, 0.82, 0.30, { map: TX.steel(2), normalMap: nrm('steel', 2, 2), normalScale: new THREE.Vector2(0.4, 0.4) }),
   chrome:  mat(0xdfe6f0, 0.95, 0.11, { map: TX.steel(1) }),
   cover:   mat(0xf0f2f5, 0.22, 0.46, { map: TX.paint(2), color: 0xd8dde3 }),
-  yellow:  mat(0xffffff, 0.30, 0.40, { map: TX.yellow(1) }),
+  yellow:  mat(0xffffff, 0.30, 0.40, { map: TX.yellow(1), normalMap: nrm('yellow'), normalScale: new THREE.Vector2(0.5, 0.5) }),
   dark:    mat(0xc8ced8, 0.52, 0.54, { map: TX.paint(1.5) }),
   heater:  mat(0x8a5a46, 0.50, 0.60),
   /* photographic skins */
-  pBarrel: mat(0xffffff, 0.55, 0.42, { map: photo('parts/barrel.jpg', 2, 1) }),
-  pClamp:  mat(0xffffff, 0.45, 0.48, { map: photo('parts/clamp.jpg') }),
-  pCool:   mat(0xffffff, 0.45, 0.45, { map: photo('parts/cooling.jpg') }),
-  pEject:  mat(0xffffff, 0.45, 0.45, { map: photo('parts/ejector.jpg') }),
-  pHopper: mat(0xffffff, 0.70, 0.30, { map: photo('parts/hopper.jpg', 2, 1) }),
-  pBelt:   mat(0xffffff, 0.15, 0.70, { map: photo('parts/conveyor.jpg') }),
+  pBarrel: mat(0xffffff, 0.55, 0.42, { map: photo('parts/barrel.jpg', 2, 1) , normalMap: nrm('barrel', 2, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
+  pClamp:  mat(0xffffff, 0.45, 0.48, { map: photo('parts/clamp.jpg') , normalMap: nrm('clamp', 1, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
+  pCool:   mat(0xffffff, 0.45, 0.45, { map: photo('parts/cooling.jpg') , normalMap: nrm('cooling', 1, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
+  pEject:  mat(0xffffff, 0.45, 0.45, { map: photo('parts/ejector.jpg') , normalMap: nrm('ejector', 1, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
+  pHopper: mat(0xffffff, 0.70, 0.30, { map: photo('parts/hopper.jpg', 2, 1) , normalMap: nrm('hopper', 2, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
+  pBelt:   mat(0xffffff, 0.15, 0.70, { map: photo('parts/conveyor.jpg') , normalMap: nrm('conveyor', 1, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
   pBay:    new THREE.MeshBasicMaterial({ map: photo('mould-bay.jpg') }),
   glass:   new THREE.MeshPhysicalMaterial({ color: 0xbfe0f0, metalness: 0, roughness: 0.08,
              transmission: 0.88, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
   belt:    mat(0x2f7d4f, 0.10, 0.80),
   crate:   mat(0x2f62a8, 0.05, 0.70),
   part:    mat(0xe8e2d4, 0.05, 0.55),
-  floor:   mat(0xc9ced3, 0.06, 0.74, { map: TX.floor() }),
-  wall:    mat(0xf2f3f5, 0.02, 0.92, { map: TX.wallX() }),
-  wallZ:   mat(0xf2f3f5, 0.02, 0.92, { map: TX.wallZ() }),
+  floor:   mat(0xc9ced3, 0.06, 0.74, { map: TX.floor(), normalMap: nrm('floor', 14, 9), normalScale: new THREE.Vector2(0.5, 0.5) }),
+  wall:    mat(0xf2f3f5, 0.02, 0.92, { map: TX.wallX(), normalMap: nrm('wall', 9, 2), normalScale: new THREE.Vector2(0.6, 0.6) }),
+  wallZ:   mat(0xf2f3f5, 0.02, 0.92, { map: TX.wallZ(), normalMap: nrm('wall', 6, 2), normalScale: new THREE.Vector2(0.6, 0.6) }),
   sky:     new THREE.MeshBasicMaterial({ color: 0xf2f6fb })
 };
 
