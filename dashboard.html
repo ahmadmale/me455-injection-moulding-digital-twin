@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ME455 — Injection Moulding Digital Twin</title>
+<meta name="claude:search" content="An interactive 3-D injection moulding digital twin set on a factory floor: a whole moulding machine you can orbit, with clamping unit, mould halves, screw and barrel animating through filling, packing, cooling and ejection. Controls set material, wall thickness, melt and mould temperature, fill time and holding pressure; the page computes cavity pressure, clamp force, cooling time, cycle time, shrinkage and residual stress with live charts. A university course project tool, similar to a simplified Moldflow or process-monitoring trainer.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ============================ THE SHOP FLOOR ============================ -->
+<div id="stage">
+  <canvas id="mould"></canvas>
+
+  <button class="hud tgl" id="tglCtl" aria-label="Toggle machine settings">⚙ SETTINGS</button>
+
+  <!-- ---------------- machine settings ---------------- -->
+  <aside class="hud ctl" id="ctl">
+    <div class="brand">
+      <div class="ttl">Injection Moulding <b>Digital Twin</b></div>
+      <div class="sub">ME455 · 2.4 · Group 1 — Malek 2326841 · Akdoğan 2518454</div>
+    </div>
+    <div class="grp">
+      <h3>Material</h3>
+      <select id="mat"></select>
+      <div class="note" id="matNote"></div>
+    </div>
+
+    <div class="grp">
+      <h3>Cavity</h3>
+      <select id="cav">
+        <option value="strip">Film-gated strip (rectangular plate)</option>
+        <option value="disc">Centre-gated disc</option>
+      </select>
+      <div id="stripGeo">
+        <div class="row">
+          <div><label>Flow length L (mm)</label><input type="number" id="L" value="120" step="5"></div>
+          <div><label>Width W (mm)</label><input type="number" id="W" value="60" step="5"></div>
+        </div>
+      </div>
+      <div id="discGeo" style="display:none">
+        <label>Disc radius R (mm)</label><input type="number" id="R" value="60" step="5">
+      </div>
+      <label>Wall thickness h <span class="val" id="hV">2.00 mm</span></label>
+      <input type="range" id="h" min="0.5" max="6" step="0.1" value="2">
+      <label>Number of cavities</label><input type="number" id="ncav" value="2" min="1" step="1">
+    </div>
+
+    <div class="grp">
+      <h3>Process settings</h3>
+      <label>Melt temperature <span class="val" id="TmV">230 °C</span></label>
+      <input type="range" id="Tm" min="150" max="300" step="1" value="230">
+      <label>Mould temperature <span class="val" id="TwV">30 °C</span></label>
+      <input type="range" id="Tw" min="10" max="110" step="1" value="30">
+      <label>Filling time <span class="val" id="tfV">1.00 s</span></label>
+      <input type="range" id="tf" min="0.1" max="5" step="0.05" value="1">
+      <label>Holding pressure <span class="val" id="phV">35 MPa</span></label>
+      <input type="range" id="ph" min="0" max="120" step="1" value="35">
+      <label>Holding (packing) time <span class="val" id="tpV">3.0 s</span></label>
+      <input type="range" id="tp" min="0" max="15" step="0.5" value="3">
+      <div class="row">
+        <div><label>Mould close (s)</label><input type="number" id="tc" value="1" step="0.1"></div>
+        <div><label>Ejection (s)</label><input type="number" id="te" value="1" step="0.1"></div>
+      </div>
+      <label>Machine clamp capacity <span class="val" id="tonV">150 t</span></label>
+      <input type="range" id="ton" min="25" max="800" step="5" value="150">
+      <details>
+        <summary>Model options</summary>
+        <label>Frozen-layer coefficient C<sub>f</sub> <span class="val" id="cfV">1.00</span></label>
+        <input type="range" id="cf" min="0" max="2" step="0.05" value="1">
+        <div class="note">s<sub>f</sub> = C<sub>f</sub>·√(α·t<sub>fill</sub>). C<sub>f</sub> = 0 gives the purely
+        isothermal course formula; C<sub>f</sub> ≈ 1 accounts for the solidified skin that narrows the flow channel.</div>
+      </details>
+    </div>
+
+    <div class="grp">
+      <h3>Preset jobs</h3>
+      <div class="btns" id="presets"></div>
+    </div>
+
+    <div class="grp">
+      <h3>Case comparison</h3>
+      <div class="note">Store the current settings, change a parameter, then store the second case. The table appears in the analysis section below.</div>
+      <div class="btns">
+        <button id="saveA">Store as Case A</button>
+        <button id="saveB">Store as Case B</button>
+        <button id="clearAB">Clear</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ---------------- part inspector ---------------- -->
+  <aside class="hud insp" id="insp" hidden>
+    <div class="ih">
+      <div>
+        <div class="ig" id="inspGroup"></div>
+        <div class="it" id="inspTitle"></div>
+      </div>
+      <button id="inspClose" aria-label="Close inspector">✕</button>
+    </div>
+    <img class="iph" id="inspPhoto" alt="" hidden>
+    <p class="iw" id="inspWhat"></p>
+    <div class="ifig" id="inspFigs"></div>
+    <div class="ilh">All parts — click to inspect</div>
+    <div class="ilist" id="inspList"></div>
+  </aside>
+
+  <!-- ---------------- live readouts ---------------- -->
+  <section class="hud read">
+    <div class="rh">LIVE READOUTS</div>
+    <div class="tiles" id="tiles"></div>
+    <div class="flags"><ul id="flags"></ul></div>
+  </section>
+
+  <!-- ---------------- transport ---------------- -->
+  <footer class="hud bar">
+    <div id="narr" class="narr"></div>
+    <div class="phasebar" id="phasebar"></div>
+    <div class="trans">
+      <button id="play" class="on">▶ Play</button>
+      <button id="toFill">Fill</button>
+      <button id="toPack">Packing</button>
+      <button id="toCool">Cooling</button>
+      <button id="toEnd">Eject</button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" step="1">
+      <button id="partsBtn">⌗ Parts</button>
+      <span class="tip" id="hoverTip"></span>
+    </div>
+    <div class="tools" id="tools">
+      <span class="tl">X-ray<input type="range" id="xray" min="0" max="1" step="0.02" value="0"></span>
+      <span class="tl">Explode<input type="range" id="expl" min="0" max="1" step="0.02" value="0"></span>
+      <button id="resetCam">⟲ Reset</button>
+      <button id="mode" class="alt">◳ Schematic 3-D</button>
+      <span class="th" id="toolHint"></span>
+    </div>
+  </footer>
+
+  <a class="hud cue" href="#analysis">Charts &amp; model ↓</a>
+</div>
+
+<!-- ============================== ANALYSIS =============================== -->
+<section id="analysis">
+  <h2>Analysis</h2>
+
+  <div class="grid2">
+    <div class="panel">
+      <h3>Cavity pressure <span class="badge b-calc">calculated levels</span></h3>
+      <canvas id="chP"></canvas>
+      <div class="legend">
+        <span><i style="background:#ffb020"></i>current case</span>
+        <span><i style="background:#35d6e8"></i>Case A</span>
+        <span><i style="background:#b48cff"></i>Case B</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Mean part temperature <span class="badge b-calc">calculated</span></h3>
+      <canvas id="chT"></canvas>
+      <div class="note">1-D slab solution T̄(t) = T<sub>w</sub> + (8/π²)(T<sub>M</sub>−T<sub>w</sub>)·e<sup>−π²αt/h²</sup>.
+      Cooling ends when T̄ reaches the demoulding temperature.</div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h3>Pressure along the flow path <span class="badge b-calc">calculated</span></h3>
+      <canvas id="chX"></canvas>
+    </div>
+    <div class="panel">
+      <h3>Frozen-in residual stress <span class="badge b-calc">calculated</span></h3>
+      <canvas id="chS"></canvas>
+      <div class="note">σ(z) = E·α<sub>L</sub>·ΔT·(1/3 − z²/s²), s = h/2. Surface compression is exactly twice the core tension.</div>
+    </div>
+  </div>
+
+  <div class="panel" id="cmpPanel" style="display:none">
+    <h3>Case comparison</h3>
+    <table id="cmp"></table>
+    <div class="note" id="cmpNote" style="margin-top:9px"></div>
+  </div>
+
+  <div class="panel">
+    <h3>Model, assumptions and limitations</h3>
+    <div class="note" id="assume"></div>
+  </div>
+
+  <div class="panel credit">
+    <b>About the scene</b> — the machine, mould, screw and part are drawn live in 3-D by
+    <code>js/scene3d.js</code> and <code>js/animation.js</code>; every motion in it is driven by the solver.
+    The photographic backdrops behind it are AI-generated illustrations (Gemini), used for atmosphere only —
+    no measured data is taken from them.
+  </div>
+</section>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

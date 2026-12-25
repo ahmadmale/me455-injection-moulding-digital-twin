@@ -192,7 +192,11 @@ show 7.9 MPa peak filling pressure, 2.1 t clamp force, 4.48 s cooling and 687 pa
 ## 7. Repository layout
 
 ```
-index.html              the shop-floor page: stage + HUD + analysis section
+index.html              the factory you walk into (first person, Three.js)
+js/world.js             the hall and the machine, built to scale
+js/game.js              walking, looking, inspecting, and running the cycle
+assets/tex/             seamless surfaces for the floor, walls, paint and steel
+dashboard.html          the earlier photographic stage + charts page
 css/style.css           styling
 js/physics.js           all engineering models (pure functions)
 js/charts.js            dependency-free canvas plotting
@@ -207,7 +211,25 @@ tools/validate.py       recomputes the reference case and checks it
 tools/reference_case.json   the stored reference case and expected values
 ```
 
-### The two stages
+### Walking the floor
+
+`index.html` puts you on the factory floor in first person. Mouse looks, **W A S D**
+walks, **Shift** runs, **E** inspects whatever the crosshair is on, **Tab** opens the machine
+settings. The machine is modelled to scale - bed, clamping unit with tie bars and toggle
+linkage, the two mould halves with their cooling lines, the part in the parting plane, ejector
+pins, guard, barrel with heater bands, nozzle, hopper, drive and take-off conveyor - and every
+one of those is pickable: look at it and press E for its photograph, what it does, and the
+quantities from the solver that it governs.
+
+The machine runs while you walk around it. The clamp opens on ejection, the pins push, the part
+grows as the cavity fills and changes colour as it cools, and the shot counter climbs - all on
+the solver's times, not on an animation curve.
+
+The hall surfaces (concrete, wall panels, machine enamel, brushed steel, safety yellow) are
+seamless AI-generated textures in `assets/tex/`, tiled onto the geometry. As with everything
+else in §9, they are scenery.
+
+### The two stages (dashboard.html)
 
 The page shows one machine in two interchangeable ways, switched with the **3-D view / Photo view**
 button on the transport bar.
