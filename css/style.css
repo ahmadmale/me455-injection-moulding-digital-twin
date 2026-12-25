@@ -81,6 +81,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;col
 .tools .tl{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--dim)}
 .tools .tl input[type=range]{width:104px}
 .tools .th{font-size:11px;color:var(--dim);opacity:.85}
+button.alt{opacity:.72;font-size:11px}
+button.alt:hover{opacity:1}
 .tools .tip{margin-left:auto;font-size:11.5px;font-weight:700;color:var(--cyan);min-height:1em}
 .tools.flat .tl{opacity:.38}
 .tools input[type=range]:disabled{cursor:not-allowed}

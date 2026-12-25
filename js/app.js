@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const C = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 let DB, MAT, caseA = null, caseB = null, playing = true, tNow = 0, lastFrame = 0, lastSlow = 0;
 const BG = new Image(); BG.src = 'assets/hall.jpg';
-let MODE = '3d';                     // 'photo' = the machine plates, '3d' = the built model
+let MODE = 'photo';                     // 'photo' = the machine plates, '3d' = the built model
 const VIEW = { xray: 0, explode: 0, hover: null, selected: null };
 const PLATES = loadPlates(() => render());
 const CAM = makeCamera();
@@ -69,7 +69,7 @@ async function init() {
 
 function setMode(m) {
   MODE = m;
-  $('mode').textContent = MODE === 'photo' ? '◳ 3-D view' : '▣ Photo view';
+  $('mode').textContent = MODE === 'photo' ? '◳ Schematic 3-D' : '▣ Back to the machine';
   $('mould').style.cursor = MODE === '3d' ? 'grab' : 'default';
   const only3d = MODE !== '3d';
   $('xray').disabled = $('expl').disabled = only3d;
