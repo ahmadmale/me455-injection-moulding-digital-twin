@@ -33,6 +33,33 @@ const A = {
   crates:  [0.247, 0.672]
 };
 
+/* Pickable regions on the photographed machine, front-most first. The plates
+   are identically framed, so one set of boxes serves all four. */
+const HOTSPOTS = [
+  ['mould-cav',  [0.474, 0.458, 0.512, 0.574]],
+  ['mould-core', [0.512, 0.458, 0.545, 0.574]],
+  ['sprue',      [0.474, 0.430, 0.545, 0.460]],
+  ['guardframe', [0.440, 0.436, 0.570, 0.610]],
+  ['platen-fix', [0.326, 0.450, 0.440, 0.600]],
+  ['hopper',     [0.672, 0.280, 0.740, 0.415]],
+  ['barrel',     [0.590, 0.495, 0.790, 0.565]],
+  ['drive',      [0.684, 0.592, 0.862, 0.742]],
+  ['belt',       [0.200, 0.515, 0.335, 0.610]],
+  ['bed',        [0.366, 0.598, 0.866, 0.752]]
+];
+
+let LASTP = null;      /* the mapping used by the last frame, for picking */
+
+/** Which part of the photographed machine is at this canvas point? */
+export function pickPhoto(x, y) {
+  if (!LASTP) return null;
+  for (const [id, r] of HOTSPOTS) {
+    const b = LASTP.rect(r);
+    if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3]) return id;
+  }
+  return null;
+}
+
 export function loadPlates(onReady) {
   const imgs = {}; let left = Object.keys(PLATES).length;
   for (const [k, src] of Object.entries(PLATES)) {
@@ -97,14 +124,16 @@ function glow(g, x, y, r, col, a) {
  * @param imgs   the loaded plates
  * @param ins    HUD insets so overlays stay clear of the panels
  */
-export function drawPhotoStage(cv, res, t, st, imgs, ins) {
+export function drawPhotoStage(cv, res, t, st, imgs, ins, view) {
   const IN = Object.assign({ left: 0, right: 0, top: 54, bottom: 0 }, ins || {});
+  const V = view || {};
   const hCss = Math.max(300, Math.round(cv.parentElement ? cv.parentElement.clientHeight : 420));
   const { g, w, h } = fit(cv, hCss);
   g.clearRect(0, 0, w, h);
 
   const base = imgs.idle;
   const P = mapper(base, w, h);
+  LASTP = P;
   if (base && base.naturalWidth) P.draw(g, base);
   else { g.fillStyle = '#cfd8e4'; g.fillRect(0, 0, w, h); }
 
@@ -162,6 +191,21 @@ export function drawPhotoStage(cv, res, t, st, imgs, ins) {
   } else {
     const [lx, ly] = P(A.belt[0], A.belt[1]);
     glow(g, lx, ly, 70 * P.s * 1.4, '91,224,122', 0.26 * pulse);
+  }
+
+  /* --------- hovered / selected part --------- */
+  for (const [id, colv, lw] of [[V.hover, '--cyan', 1.6], [V.selected, '--amber', 2.2]]) {
+    if (!id) continue;
+    const hs = HOTSPOTS.find(q => q[0] === id);
+    if (!hs) continue;
+    const b = P.rect(hs[1]);
+    const col = C(colv) || '#ffb020';
+    g.save();
+    g.strokeStyle = col; g.lineWidth = lw;
+    g.setLineDash(id === V.selected ? [] : [7, 5]);
+    roundRect(g, b[0], b[1], b[2], b[3], 6); g.stroke();
+    g.globalAlpha = 0.12; g.fillStyle = col; g.fill();
+    g.restore();
   }
 
   /* --------- callouts anchored to the machine --------- */

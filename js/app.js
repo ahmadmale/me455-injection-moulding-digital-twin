@@ -2,7 +2,7 @@
 import * as P from './physics.js';
 import { plot, gauge, fit } from './charts.js';
 import { drawMould, makeCamera, attachOrbit, narration, stage, PARTS, PART_BY_ID, hitTest } from './animation.js';
-import { loadPlates, drawPhotoStage } from './photostage.js';
+import { loadPlates, drawPhotoStage, pickPhoto } from './photostage.js';
 
 const $ = id => document.getElementById(id);
 const C = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -55,13 +55,13 @@ async function init() {
   $('mode').onclick = () => setMode(MODE === 'photo' ? '3d' : 'photo');
   $('xray').addEventListener('input', () => { VIEW.xray = +$('xray').value; drawScene(); });
   $('expl').addEventListener('input', () => { VIEW.explode = +$('expl').value; drawScene(); });
-  $('partsBtn').onclick = () => { if (MODE !== '3d') setMode('3d'); select(VIEW.selected || 'mould-cav'); };
+  $('partsBtn').onclick = () => select(VIEW.selected || 'mould-cav');
   $('inspClose').onclick = () => select(null);
   wireInspect($('mould'));
   BG.onload = () => render();
   attachOrbit($('mould'), CAM, () => { if (MODE === '3d') drawScene(); });
   window.addEventListener('resize', render);
-  toggleGeo(); render();
+  toggleGeo(); setMode(MODE);
   requestAnimationFrame(loop);
 }
 
@@ -69,8 +69,13 @@ function setMode(m) {
   MODE = m;
   $('mode').textContent = MODE === 'photo' ? '◳ 3-D view' : '▣ Photo view';
   $('mould').style.cursor = MODE === '3d' ? 'grab' : 'default';
-  $('tools').hidden = MODE !== '3d';
-  if (MODE !== '3d') { VIEW.hover = null; select(null); }
+  const only3d = MODE !== '3d';
+  $('xray').disabled = $('expl').disabled = only3d;
+  $('tools').classList.toggle('flat', only3d);
+  $('toolHint').textContent = only3d
+    ? 'hover the machine and click any part to inspect it · X-ray and explode need the 3-D view'
+    : 'hover to highlight · click any part to inspect it · drag to orbit · shift + scroll to zoom';
+  VIEW.hover = null;
   render();
 }
 
@@ -81,28 +86,34 @@ function wireInspect(cv) {
     const r = cv.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
+  const probe = (x, y) => {
+    const tag = MODE === '3d' ? hitTest(x, y) : pickPhoto(x, y);
+    return tag && PART_BY_ID[tag] ? tag : null;
+  };
   cv.addEventListener('mousemove', e => {
-    if (MODE !== '3d') return;
     if (downAt) { dx = Math.abs(e.clientX - downAt[0]); dy = Math.abs(e.clientY - downAt[1]); return; }
     const [x, y] = at(e);
-    const tag = hitTest(x, y);
-    const known = tag && PART_BY_ID[tag] ? tag : null;
-    cv.style.cursor = known ? 'pointer' : 'grab';
-    if (known !== VIEW.hover) { VIEW.hover = known; if (!playing) drawScene(); }
+    const known = probe(x, y);
+    cv.style.cursor = known ? 'pointer' : (MODE === '3d' ? 'grab' : 'default');
+    if (known !== VIEW.hover) {
+      VIEW.hover = known;
+      $('hoverTip').textContent = known ? PART_BY_ID[known].name : '';
+      if (!playing) drawScene();
+    }
   });
   cv.addEventListener('mouseleave', () => {
-    if (VIEW.hover) { VIEW.hover = null; if (!playing) drawScene(); }
+    if (VIEW.hover) { VIEW.hover = null; $('hoverTip').textContent = ''; if (!playing) drawScene(); }
   });
   cv.addEventListener('mousedown', e => { downAt = [e.clientX, e.clientY]; dx = dy = 0; });
   window.addEventListener('mouseup', e => {
     if (!downAt) return;
     const moved = dx > 4 || dy > 4;
     downAt = null;
-    if (MODE !== '3d' || moved) return;
+    if (moved) return;
     const [x, y] = at(e);
     if (x < 0 || y < 0 || x > cv.clientWidth || y > cv.clientHeight) return;
-    const tag = hitTest(x, y);
-    select(tag && PART_BY_ID[tag] ? tag : null);
+    const tag = probe(x, y);
+    if (tag) select(tag);
   });
 }
 
@@ -211,7 +222,7 @@ function insets() {
 
 function drawScene() {
   const r = solveNow();
-  if (MODE === 'photo') drawPhotoStage($('mould'), r, tNow, stage(r, tNow), PLATES, insets());
+  if (MODE === 'photo') drawPhotoStage($('mould'), r, tNow, stage(r, tNow), PLATES, insets(), VIEW);
   else                  drawMould($('mould'), r, tNow, CAM, BG, insets(), VIEW);
   const [lead, body] = narration(r, tNow);
   $('narr').innerHTML = `<span class="lead">${lead}</span>${body}`;
@@ -246,7 +257,7 @@ function render() {
     no-flow ${r.mat.T_nf} °C · demould ${r.mat.T_eject} °C`;
 
   renderTiles(r);
-  if (MODE === 'photo') drawPhotoStage($('mould'), r, tNow, stage(r, tNow), PLATES, insets());
+  if (MODE === 'photo') drawPhotoStage($('mould'), r, tNow, stage(r, tNow), PLATES, insets(), VIEW);
   else                  drawMould($('mould'), r, tNow, CAM, BG, insets(), VIEW);
   const [lead, body] = narration(r, tNow);
   $('narr').innerHTML = `<span class="lead">${lead}</span>${body}`;

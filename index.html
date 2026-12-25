@@ -117,11 +117,12 @@
   <footer class="hud bar">
     <div id="narr" class="narr"></div>
     <div class="phasebar" id="phasebar"></div>
-    <div class="tools" id="tools" hidden>
+    <div class="tools" id="tools">
+      <button id="partsBtn">⌗ Parts list</button>
       <span class="tl">X-ray<input type="range" id="xray" min="0" max="1" step="0.02" value="0"></span>
       <span class="tl">Explode<input type="range" id="expl" min="0" max="1" step="0.02" value="0"></span>
-      <button id="partsBtn">⌗ Parts list</button>
-      <span class="th">click any part of the machine to inspect it</span>
+      <span class="th" id="toolHint"></span>
+      <span class="tip" id="hoverTip"></span>
     </div>
     <div class="trans">
       <button id="mode">◳ 3-D view</button>
