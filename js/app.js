@@ -1,14 +1,15 @@
 /* app.js - UI wiring for the ME455 injection-moulding digital twin. */
 import * as P from './physics.js';
 import { plot, gauge, fit } from './charts.js';
-import { drawMould, makeCamera, attachOrbit, narration, stage, PARTS, PART_BY_ID, hitTest } from './animation.js';
+import { drawMould, makeCamera, attachOrbit, narration, stage, PARTS, PART_BY_ID, hitTest,
+         settle, focus, home, partAnchor } from './animation.js';
 import { loadPlates, drawPhotoStage, pickPhoto } from './photostage.js';
 
 const $ = id => document.getElementById(id);
 const C = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 let DB, MAT, caseA = null, caseB = null, playing = true, tNow = 0, lastFrame = 0, lastSlow = 0;
 const BG = new Image(); BG.src = 'assets/hall.jpg';
-let MODE = 'photo';                     // 'photo' = the machine plates, '3d' = the built model
+let MODE = '3d';                     // 'photo' = the machine plates, '3d' = the built model
 const VIEW = { xray: 0, explode: 0, hover: null, selected: null };
 const PLATES = loadPlates(() => render());
 const CAM = makeCamera();
@@ -57,9 +58,10 @@ async function init() {
   $('expl').addEventListener('input', () => { VIEW.explode = +$('expl').value; drawScene(); });
   $('partsBtn').onclick = () => select(VIEW.selected || 'mould-cav');
   $('inspClose').onclick = () => select(null);
+  $('resetCam').onclick = () => { home(CAM); select(null); };
   wireInspect($('mould'));
   BG.onload = () => render();
-  attachOrbit($('mould'), CAM, () => { if (MODE === '3d') drawScene(); });
+  attachOrbit($('mould'), CAM, () => { if (MODE === '3d') drawScene(); }, () => MODE === '3d');
   window.addEventListener('resize', render);
   toggleGeo(); setMode(MODE);
   requestAnimationFrame(loop);
@@ -72,9 +74,10 @@ function setMode(m) {
   const only3d = MODE !== '3d';
   $('xray').disabled = $('expl').disabled = only3d;
   $('tools').classList.toggle('flat', only3d);
+  $('resetCam').disabled = only3d;
   $('toolHint').textContent = only3d
-    ? 'hover the machine and click any part to inspect it · X-ray and explode need the 3-D view'
-    : 'hover to highlight · click any part to inspect it · drag to orbit · shift + scroll to zoom';
+    ? 'hover the machine and click any part to inspect it · X-ray, explode and free look need the 3-D view'
+    : 'drag to look round · right-drag to pan · wheel to zoom · W A S D · click any part to inspect it';
   VIEW.hover = null;
   render();
 }
@@ -121,6 +124,10 @@ function select(id) {
   VIEW.selected = id;
   const panel = $('insp');
   if (!id) { panel.hidden = true; drawScene(); return; }
+  if (MODE === '3d') {
+    const a = partAnchor(id);
+    if (a) focus(CAM, a, Math.max(CAM.min, Math.min(760, CAM.t.dist)));
+  }
   panel.hidden = false;
   renderInspector(solveNow());
   drawScene();
@@ -129,6 +136,16 @@ function select(id) {
 function renderInspector(r) {
   const p = PART_BY_ID[VIEW.selected];
   if (!p) return;
+  const ph = $('inspPhoto');
+  if (p.photo) {
+    if (!ph.src.endsWith(p.photo)) {
+      ph.hidden = false;
+      ph.onerror = () => { ph.hidden = true; };   // photo not in yet: just omit it
+      ph.onload  = () => { ph.hidden = false; };
+      ph.src = p.photo;
+    }
+    ph.alt = p.name;
+  } else ph.hidden = true;
   $('inspGroup').textContent = p.group;
   $('inspTitle').textContent = p.name;
   $('inspWhat').textContent = p.what;
@@ -191,6 +208,8 @@ function snapshot() {
 }
 
 function loop(ts) {
+  const moving = MODE === '3d' ? settle(CAM) : false;
+  if (moving && !playing) drawScene();
   if (playing) {
     const r = solveNow(), T = totalTime(r);
     const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;

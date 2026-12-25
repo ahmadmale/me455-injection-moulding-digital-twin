@@ -8,11 +8,46 @@
    ===================================================================== */
 
 export function camera(o = {}) {
-  return {
+  const c = {
     yaw: o.yaw ?? 0.62, pitch: o.pitch ?? 0.34,
     dist: o.dist ?? 540, fov: o.fov ?? 600,
-    target: o.target ?? [0, 0, 0]
+    target: (o.target ?? [0, 0, 0]).slice(),
+    min: o.min ?? 220, max: o.max ?? 2600
   };
+  c.home = { yaw: c.yaw, pitch: c.pitch, dist: c.dist, target: c.target.slice() };
+  c.t = { yaw: c.yaw, pitch: c.pitch, dist: c.dist, target: c.target.slice() };
+  return c;
+}
+
+/** Ease the camera towards where the controls have asked it to be.
+ *  Returns true while it is still moving, so the loop knows to redraw. */
+export function settle(c, k = 0.20) {
+  if (!c.t) return false;
+  const d = [c.t.yaw - c.yaw, c.t.pitch - c.pitch, (c.t.dist - c.dist) / 400,
+             (c.t.target[0] - c.target[0]) / 400, (c.t.target[1] - c.target[1]) / 400,
+             (c.t.target[2] - c.target[2]) / 400];
+  const mag = Math.max(...d.map(Math.abs));
+  if (mag < 2e-4) {
+    c.yaw = c.t.yaw; c.pitch = c.t.pitch; c.dist = c.t.dist;
+    c.target = c.t.target.slice();
+    return false;
+  }
+  c.yaw   += (c.t.yaw   - c.yaw)   * k;
+  c.pitch += (c.t.pitch - c.pitch) * k;
+  c.dist  += (c.t.dist  - c.dist)  * k;
+  for (let i = 0; i < 3; i++) c.target[i] += (c.t.target[i] - c.target[i]) * k;
+  return true;
+}
+
+/** Fly the camera to look at a point from a sensible angle. */
+export function focus(c, p, dist) {
+  c.t.target = p.slice();
+  if (dist) c.t.dist = Math.max(c.min, Math.min(c.max, dist));
+}
+
+export function home(c) {
+  c.t.yaw = c.home.yaw; c.t.pitch = c.home.pitch;
+  c.t.dist = c.home.dist; c.t.target = c.home.target.slice();
 }
 
 /* world -> camera space */
@@ -29,7 +64,8 @@ function toCam(cam, p) {
 export function project(cam, p, w, h) {
   const c = toCam(cam, p);
   const z = Math.max(c[2], 1);
-  return [w / 2 + cam.fov * c[0] / z, h / 2 - cam.fov * c[1] / z, z];
+  return [w / 2 + (cam.shiftX || 0) + cam.fov * c[0] / z,
+          h / 2 + (cam.shiftY || 0) - cam.fov * c[1] / z, z];
 }
 
 /* ---------------------------------------------------------------- solids */
@@ -181,9 +217,9 @@ export function render(g, w, h, cam, solids, opts = {}) {
     const lit = (hl && f.tag === hl) || (sel && f.tag === sel);
     const n = normal(f.p);
     const lam = Math.max(0, n[0]*L[0] + n[1]*L[1] + n[2]*L[2]);
-    const amb = 0.44 + 0.26 * (n[1] * 0.5 + 0.5);
+    const amb = 0.34 + 0.24 * (n[1] * 0.5 + 0.5);
     const rim = Math.pow(1 - Math.abs(n[2]), 3) * 0.18;
-    const k = Math.min(1.62, amb + 0.78 * lam + rim);
+    const k = Math.min(1.66, amb + 0.98 * lam + rim);
     const spec = Math.pow(lam, 18) * (f.glow ? 0 : 0.62);
     const c = f.col;
     const kk = f.glow ? 1.0 : (f.flat ? 1.0 : k) * (lit ? 1.22 : 1);
@@ -230,32 +266,101 @@ export function shadow(g, w, h, cam, cx, cz, rx, rz, y) {
   g.restore();
 }
 
-/** Attach orbit + zoom to a canvas; calls onChange() after every change. */
-export function orbit(canvas, cam, onChange) {
-  let down = false, lx = 0, ly = 0;
+/**
+ * Game-style controls: drag to look round, right-drag or shift-drag to pan,
+ * wheel to zoom, W/S or arrows to move in and out, A/D to swing round,
+ * Q/E to rise and fall, R to reset, and pinch to zoom on a touch screen.
+ * Everything moves the camera's TARGET; settle() eases the camera to it,
+ * so the motion is smooth instead of snapping.
+ */
+export function controls(canvas, cam, onChange, isActive = () => true) {
+  let mode = null, lx = 0, ly = 0;
+  const T = cam.t;
+  const clampPitch = v => Math.max(-0.55, Math.min(1.35, v));
+  const clampDist  = v => Math.max(cam.min, Math.min(cam.max, v));
+
+  /* pan along the camera's own right/up axes, scaled by how far away we are */
+  const pan = (dx, dy) => {
+    const k = cam.dist / 900;
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const right = [cy, 0, sy];
+    const up    = [-sy * sp, cp, cy * sp];
+    for (let i = 0; i < 3; i++) T.target[i] += (-dx * right[i] + dy * up[i]) * k;
+  };
+
   const pt = e => (e.touches ? e.touches[0] : e);
-  const start = e => { down = true; lx = pt(e).clientX; ly = pt(e).clientY; };
+  const down = e => {
+    if (!isActive()) return;
+    mode = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit';
+    const p = pt(e); lx = p.clientX; ly = p.clientY;
+    canvas.style.cursor = mode === 'pan' ? 'move' : 'grabbing';
+  };
   const move = e => {
-    if (!down) return;
-    const p = pt(e);
-    cam.yaw += (p.clientX - lx) * 0.009;
-    cam.pitch = Math.max(-0.25, Math.min(1.25, cam.pitch + (p.clientY - ly) * 0.006));
+    if (!mode || !isActive()) return;
+    const p = pt(e), dx = p.clientX - lx, dy = p.clientY - ly;
     lx = p.clientX; ly = p.clientY;
+    if (mode === 'pan') pan(dx, dy);
+    else { T.yaw += dx * 0.0085; T.pitch = clampPitch(T.pitch + dy * 0.006); }
     onChange(); if (e.cancelable) e.preventDefault();
   };
-  const end = () => { down = false; };
-  canvas.addEventListener('mousedown', start);
+  const up = () => { mode = null; canvas.style.cursor = isActive() ? 'grab' : 'default'; };
+
+  canvas.addEventListener('mousedown', down);
+  canvas.addEventListener('contextmenu', e => { if (isActive()) e.preventDefault(); });
   window.addEventListener('mousemove', move);
-  window.addEventListener('mouseup', end);
-  canvas.addEventListener('touchstart', start, { passive: true });
-  canvas.addEventListener('touchmove', move, { passive: false });
-  canvas.addEventListener('touchend', end);
-  // Zoom only with a modifier held, so scrolling the page over the canvas
-  // still scrolls the page instead of hijacking the wheel.
+  window.addEventListener('mouseup', up);
+
+  /* --- touch: one finger looks, two fingers pinch --- */
+  let pinch = 0;
+  canvas.addEventListener('touchstart', e => {
+    if (!isActive()) return;
+    if (e.touches.length === 2) {
+      pinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX,
+                         e.touches[0].clientY - e.touches[1].clientY);
+      mode = null;
+    } else down(e);
+  }, { passive: true });
+  canvas.addEventListener('touchmove', e => {
+    if (!isActive()) return;
+    if (e.touches.length === 2) {
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX,
+                           e.touches[0].clientY - e.touches[1].clientY);
+      if (pinch) { T.dist = clampDist(T.dist * (pinch / d)); onChange(); }
+      pinch = d;
+      if (e.cancelable) e.preventDefault();
+    } else move(e);
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => { pinch = 0; up(); });
+
+  /* --- wheel zooms while the 3-D view is live; otherwise the page scrolls --- */
   canvas.addEventListener('wheel', e => {
-    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) return;
-    cam.dist = Math.max(300, Math.min(1000, cam.dist + e.deltaY * 0.6));
+    if (!isActive()) return;
+    T.dist = clampDist(T.dist * (1 + e.deltaY * 0.0012));
     onChange(); e.preventDefault();
   }, { passive: false });
+
+  /* --- keyboard --- */
+  window.addEventListener('keydown', e => {
+    if (!isActive()) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const step = cam.dist * 0.10;
+    switch (e.key.toLowerCase()) {
+      case 'w': case 'arrowup':    T.dist = clampDist(T.dist - step); break;
+      case 's': case 'arrowdown':  T.dist = clampDist(T.dist + step); break;
+      case 'a': case 'arrowleft':  T.yaw -= 0.14; break;
+      case 'd': case 'arrowright': T.yaw += 0.14; break;
+      case 'q': T.target[1] += 24; break;
+      case 'e': T.target[1] -= 24; break;
+      case 'r': home(cam); break;
+      default: return;
+    }
+    onChange(); e.preventDefault();
+  });
+
   canvas.style.cursor = 'grab';
 }
+
+/* kept for callers that only want the old behaviour */
+export const orbit = controls;

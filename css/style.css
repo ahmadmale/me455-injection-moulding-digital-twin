@@ -59,6 +59,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;col
 .insp .ig{font-size:9.5px;letter-spacing:.17em;text-transform:uppercase;color:var(--dim)}
 .insp .it{font-size:15px;font-weight:700;color:var(--amber);margin-top:2px;line-height:1.25}
 .insp #inspClose{padding:3px 8px;font-size:12px;line-height:1}
+.insp .iph{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;margin-top:11px;
+  border:1px solid rgba(120,150,200,.22);background:#0a1018;display:block}
 .insp .iw{font-size:12px;line-height:1.55;color:#cfdcef;margin:10px 0 0}
 .insp .ifig{margin-top:11px;display:grid;gap:5px}
 .insp .fg{display:flex;justify-content:space-between;gap:10px;background:rgba(8,13,22,.68);
