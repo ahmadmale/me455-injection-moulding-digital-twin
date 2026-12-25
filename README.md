@@ -31,7 +31,7 @@ python3 -m http.server 8000
 
 | Component | Requirement |
 |---|---|
-| Dashboard | Any browser with ES modules and `<canvas>` (Chrome / Edge / Firefox / Safari, 2021+). No libraries, no CDN. |
+| Dashboard | Any browser with ES modules and `<canvas>` (Chrome / Edge / Firefox / Safari, 2021+). `index.html` also needs WebGL 2. Three.js r160 is bundled in `vendor/`, so nothing is loaded from the internet. |
 | Local server | Python 3.8+ (`http.server`), or any static file server |
 | Validator | Python 3.8+, standard library only |
 
@@ -193,9 +193,13 @@ show 7.9 MPa peak filling pressure, 2.1 t clamp force, 4.48 s cooling and 687 pa
 
 ```
 index.html              the factory you walk into (first person, Three.js)
-js/world.js             the hall and the machine, built to scale
-js/game.js              walking, looking, inspecting, and running the cycle
-assets/tex/             seamless surfaces for the floor, walls, paint and steel
+js/game.js              walking, the control panel, guard interlock, inspecting, running the cycle
+js/machine.js           the machine's geometry in metres, and pose(), which moves it
+js/skin.js              projects the painted elevations back onto that geometry
+js/world.js             the hall, floor reflections, props and the line of machines
+assets/world/           painted surfaces for the hall and the machine (see §9)
+css/game.css            styling of the factory page
+vendor/three/           Three.js r160 (MIT)
 dashboard.html          the earlier photographic stage + charts page
 css/style.css           styling
 js/physics.js           all engineering models (pure functions)
@@ -213,21 +217,23 @@ tools/reference_case.json   the stored reference case and expected values
 
 ### Walking the floor
 
-`index.html` puts you on the factory floor in first person. Mouse looks, **W A S D**
-walks, **Shift** runs, **E** inspects whatever the crosshair is on, **Tab** opens the machine
-settings. The machine is modelled to scale - bed, clamping unit with tie bars and toggle
-linkage, the two mould halves with their cooling lines, the part in the parting plane, ejector
-pins, guard, barrel with heater bands, nozzle, hopper, drive and take-off conveyor - and every
-one of those is pickable: look at it and press E for its photograph, what it does, and the
-quantities from the solver that it governs.
+`index.html` puts you on the factory floor in first person. The mouse looks, **W A S D** walks,
+**E** or a click uses whatever you are looking at. On a phone the left thumb walks and the right
+thumb looks.
 
-The machine runs while you walk around it. The clamp opens on ejection, the pins push, the part
-grows as the cavity fills and changes colour as it cools, and the shot counter climbs - all on
-the solver's times, not on an animation curve.
+- **Run it.** Press START on the machine's own control panel. Its screen plots the calculated
+  cavity pressure. The toggle folds, the screw strokes, the parts fill, cool, drop onto the
+  conveyor and collect in the crate, all on the solver's times.
+- **Guard.** Open the yellow door and the interlock stops the machine; it will not start again
+  until the door is closed.
+- **Look inside.** Every part has a close-up view with the quantities it governs. **X-ray** (X)
+  fades the covers to show the toggle, screw, melt cushion and cooling lines.
 
-The hall surfaces (concrete, wall panels, machine enamel, brushed steel, safety yellow) are
-seamless AI-generated textures in `assets/tex/`, tiled onto the geometry. As with everything
-else in §9, they are scenery.
+How the picture is made: the machine is a 3-D model in metres. It was rendered flat from the
+front, back and both ends, each render was painted photorealistically by Gemini, and `skin.js`
+projects the paintings back onto the same model. The hall's walls, roof and floor were made the
+same way from scale drawings. The moulded parts are drawn 2.5 times real size so that they can be
+seen, and at most four cavities are drawn; the numbers always use the real values.
 
 ### The two stages (dashboard.html)
 
@@ -287,11 +293,12 @@ comparison table and the overlaid cavity-pressure curves then show both. Useful 
 
 ## 9. Honesty note on the imagery
 
-The four machine plates in `assets/stage-*.jpg` and the hall backdrop in `assets/hall.jpg` are
+The surfaces in `assets/world/`, the close-ups in `assets/parts/`, the four machine plates in
+`assets/stage-*.jpg` and the hall backdrop in `assets/hall.jpg` are
 **AI-generated illustrations** (Google Gemini). They are scenery. No dimension, temperature,
-pressure or time is measured from them, and nothing in the model depends on them: delete the
-`assets/` folder and every number the page reports is unchanged. The machine in the 3-D view is
-schematic too - a generic toggle-clamp machine, not to scale.
+pressure or time is measured from them, and nothing in the model depends on them: no
+number the page reports comes from them. The machine is a generic toggle-clamp machine, not a
+model of a real product.
 
 What *is* real is everything the page calculates. Each quantity is marked **calculated** in the
 interface, the equations behind it are printed in the "Model, assumptions and limitations" panel,

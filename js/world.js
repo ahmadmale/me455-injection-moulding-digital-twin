@@ -1,309 +1,245 @@
-/* world.js - the factory you walk into.
+/* world.js - the factory hall and the line of machines standing in it.
 
-   A real 3-D scene: the hall, and one injection moulding machine modelled
-   to scale out of the parts the course cares about. Nothing here knows any
-   physics; game.js moves it from the solver's numbers. */
+   Walls, roof, floor, plants, crates and the machine's outside are painted
+   surfaces (Gemini) laid on real geometry: pillars, radiators, cabinets,
+   pipes and ducts stand out from the wall that they are painted on. */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { exterior, interior, pose, rbox, cyl, merge } from './machine.js';
+import { depthMaps, skinMaterial } from './skin.js';
 
-export const PARTS = {};          /* part id -> the object you can look at */
+export const HALL = { x: 11, z0: -30.24, z1: 15.12, h: 8.505 };
+const BAY = 5.04, REP = 15.12;
 
-/* ------------------------------------------------------------- textures
-   Seamless surfaces so the hall and the machine read as real materials
-   rather than coloured boxes. They are AI-generated (Gemini), tiled here. */
-const TL = new THREE.TextureLoader();
-/* a matching normal map, so a flat face catches light like real relief */
-function nrm(name, rx = 1, ry = 1) {
-  const t = TL.load('assets/nrm/' + name + '_n.jpg');
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(rx, ry);
-  t.anisotropy = 8;
-  return t;
+/* which inspectable part each outside group belongs to */
+const PART_OF = { bed: 'bed', drive: 'cabinet', cover: 'cover', post: 'guardframe', rear: 'guardframe', door: 'guardframe',
+  hmi: 'hmi', carriage: 'carriage', barrel: 'barrel', heater: 'heater', throat: 'hopper', hopper: 'hopper', motor: 'drive', robot: 'robot' };
+const SEE_THROUGH = ['cover', 'post', 'door', 'barrel', 'heater', 'throat', 'motor'];
+
+export async function loadTextures(onStep) {
+  const names = ['front', 'back', 'ends', 'wallL', 'wallR', 'endwall', 'roof', 'floor', 'cav', 'core', 'ficus', 'palm', 'pot1', 'pot2', 'crate', 'blob'];
+  const L = new THREE.TextureLoader(); let n = 0; const T = {};
+  await Promise.all(names.map(async k => {
+    const t = await L.loadAsync('assets/world/' + k + '.webp');
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; T[k] = t; onStep(++n / names.length);
+  }));
+  T.floor.wrapS = T.floor.wrapT = THREE.RepeatWrapping;
+  return T;
 }
 
-function tex(file, rx, ry, aniso = 8) {
-  const t = TL.load('assets/tex/' + file);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(rx, ry);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = aniso;
-  return t;
-}
-/* The photographs, mapped straight onto the metal they are photographs of. */
-function photo(file, rx = 1, ry = 1) {
-  const t = TL.load('assets/' + file);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(rx, ry);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-const TX = {
-  floor:  () => tex('floor.jpg', 14, 9),
-  wallX:  () => tex('wall.jpg', 9, 2),
-  wallZ:  () => tex('wall.jpg', 6, 2),
-  paint:  r => tex('paint.jpg', r, r),
-  steel:  r => tex('steel.jpg', r, r),
-  yellow: r => tex('yellow.jpg', r, r)
-};
-
-const add = (parent, mesh, part) => {
-  if (part) { mesh.userData.part = part; (PARTS[part] ||= []).push(mesh); }
-  mesh.castShadow = true; mesh.receiveShadow = true;
-  parent.add(mesh);
-  return mesh;
-};
-
-const mat = (color, metalness, roughness, o = {}) =>
-  new THREE.MeshStandardMaterial({ color, metalness, roughness, ...o });
-
-const M = {
-  base:    mat(0xe6eaf0, 0.45, 0.58, { map: TX.paint(3), normalMap: nrm('paint', 3, 3), normalScale: new THREE.Vector2(0.7, 0.7) }),
-  steel:   mat(0xb9c2cf, 0.82, 0.30, { map: TX.steel(2), normalMap: nrm('steel', 2, 2), normalScale: new THREE.Vector2(0.4, 0.4) }),
-  chrome:  mat(0xdfe6f0, 0.95, 0.11, { map: TX.steel(1) }),
-  cover:   mat(0xf0f2f5, 0.22, 0.46, { map: TX.paint(2), color: 0xd8dde3 }),
-  yellow:  mat(0xffffff, 0.30, 0.40, { map: TX.yellow(1), normalMap: nrm('yellow'), normalScale: new THREE.Vector2(0.5, 0.5) }),
-  dark:    mat(0xc8ced8, 0.52, 0.54, { map: TX.paint(1.5) }),
-  heater:  mat(0x8a5a46, 0.50, 0.60),
-  /* photographic skins */
-  pBarrel: mat(0xffffff, 0.55, 0.42, { map: photo('parts/barrel.jpg', 2, 1) , normalMap: nrm('barrel', 2, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
-  pClamp:  mat(0xffffff, 0.45, 0.48, { map: photo('parts/clamp.jpg') , normalMap: nrm('clamp', 1, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
-  pCool:   mat(0xffffff, 0.45, 0.45, { map: photo('parts/cooling.jpg') , normalMap: nrm('cooling', 1, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
-  pEject:  mat(0xffffff, 0.45, 0.45, { map: photo('parts/ejector.jpg') , normalMap: nrm('ejector', 1, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
-  pHopper: mat(0xffffff, 0.70, 0.30, { map: photo('parts/hopper.jpg', 2, 1) , normalMap: nrm('hopper', 2, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
-  pBelt:   mat(0xffffff, 0.15, 0.70, { map: photo('parts/conveyor.jpg') , normalMap: nrm('conveyor', 1, 1), normalScale: new THREE.Vector2(1.5, 1.5) }),
-  pBay:    new THREE.MeshBasicMaterial({ map: photo('mould-bay.jpg') }),
-  glass:   new THREE.MeshPhysicalMaterial({ color: 0xbfe0f0, metalness: 0, roughness: 0.08,
-             transmission: 0.88, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
-  belt:    mat(0x2f7d4f, 0.10, 0.80),
-  crate:   mat(0x2f62a8, 0.05, 0.70),
-  part:    mat(0xe8e2d4, 0.05, 0.55),
-  floor:   mat(0xc9ced3, 0.06, 0.74, { map: TX.floor(), normalMap: nrm('floor', 14, 9), normalScale: new THREE.Vector2(0.5, 0.5) }),
-  wall:    mat(0xf2f3f5, 0.02, 0.92, { map: TX.wallX(), normalMap: nrm('wall', 9, 2), normalScale: new THREE.Vector2(0.6, 0.6) }),
-  wallZ:   mat(0xf2f3f5, 0.02, 0.92, { map: TX.wallZ(), normalMap: nrm('wall', 6, 2), normalScale: new THREE.Vector2(0.6, 0.6) }),
-  sky:     new THREE.MeshBasicMaterial({ color: 0xf2f6fb })
-};
-
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const cyl = (r, h, s = 24) => new THREE.CylinderGeometry(r, r, h, s);
-
-/* ---------------------------------------------------------------- the hall */
-export function buildHall(scene, backdropTexture) {
-  const hall = new THREE.Group();
-  const W = 34, D = 22, H = 7.5;
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), M.floor);
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  hall.add(floor);
-
-  /* yellow walkway lines, like the photographs */
-  const line = new THREE.MeshBasicMaterial({ color: 0xe3b61c });
-  for (const [x, z, w, d] of [[0, 7.4, W - 4, 0.14], [0, -7.4, W - 4, 0.14], [-12.6, 0, 0.14, 14.6]]) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), line);
-    m.rotation.x = -Math.PI / 2; m.position.set(x, 0.012, z);
-    hall.add(m);
-  }
-
-  const wallGeom = [[0, H / 2, -D / 2, W, H, 0], [0, H / 2, D / 2, W, H, Math.PI],
-                    [-W / 2, H / 2, 0, D, H, Math.PI / 2], [W / 2, H / 2, 0, D, H, -Math.PI / 2]];
-  for (const [x, y, z, w, h, ry] of wallGeom) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), ry === 0 || ry === Math.PI ? M.wall : M.wallZ);
-    m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true;
-    hall.add(m);
-  }
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), M.wall);
-  ceil.rotation.x = Math.PI / 2; ceil.position.y = H;
-  hall.add(ceil);
-
-  /* bright window bands down the long wall, and a skylight strip */
-  const glow = new THREE.MeshBasicMaterial({ color: 0xf4f8ff });
-  for (let i = -2; i <= 2; i++) {
-    for (const sx of [-1, 1]) {
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 3.8), glow);
-      win.position.set(sx * (W / 2 - 0.04), 3.7, i * 3.9);
-      win.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
-      hall.add(win);
-    }
-  }
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(W - 6, 5), glow);
-  sky.rotation.x = Math.PI / 2; sky.position.set(0, H - 0.04, 0);
-  hall.add(sky);
-
-  /* roof trusses, so the ceiling is not a blank sheet */
-  const truss = mat(0xc3c8ce, 0.4, 0.6);
-  for (let i = -4; i <= 4; i++) {
-    const beam = new THREE.Mesh(box(W - 1, 0.22, 0.22), truss);
-    beam.position.set(0, H - 0.5, i * 2.3);
-    hall.add(beam);
-    for (const x of [-W / 3, 0, W / 3]) {
-      const post = new THREE.Mesh(box(0.18, 1.0, 0.18), truss);
-      post.position.set(x, H - 1.0, i * 2.3);
-      hall.add(post);
-    }
-  }
-  /* service pipes along the long wall */
-  for (const [y, c] of [[5.6, 0xb9c3cf], [5.25, 0xc9a07a]]) {
-    const pipe = new THREE.Mesh(cyl(0.09, W - 2, 12), mat(c, 0.7, 0.4));
-    pipe.rotation.z = Math.PI / 2;
-    pipe.position.set(0, y, -D / 2 + 0.5);
-    hall.add(pipe);
-  }
-
-  /* a second machine further down the line, simplified */
-  const far = new THREE.Group();
-  for (const [g_, m_, x_, y_] of [[box(6.2, 0.8, 1.6), M.base, 0, 0.4],
-                                  [box(2.2, 1.5, 1.5), M.cover, -1.6, 1.55],
-                                  [box(2.0, 1.4, 1.4), M.yellow, 0.6, 1.5],
-                                  [box(2.0, 1.1, 1.1), M.cover, 2.6, 1.6]]) {
-    const mesh = new THREE.Mesh(g_, m_);
-    mesh.position.set(x_, y_, 0);
-    far.add(mesh);
-  }
-  far.position.set(-1, 0, -7.2);
-  far.traverse(o => { o.castShadow = o.receiveShadow = true; });
-  hall.add(far);
-
-  /* a few pallets of crates for scale */
-  for (const [x, z] of [[-9, 4], [-9, 5.6], [-7.4, 4]]) {
-    const c = new THREE.Mesh(box(1.1, 0.75, 1.1), M.crate);
-    c.position.set(x, 0.45, z); c.castShadow = c.receiveShadow = true;
-    hall.add(c);
-  }
-
-  scene.add(hall);
-  return hall;
-}
-
-/* ------------------------------------------------------------- the machine */
-export function buildMachine(scene) {
-  const g = new THREE.Group();
-  g.position.set(0, 0, 0);
-
-  const BEDY = 0.42, AX = 1.55;            /* bed height, machine axis height */
-
-  /* bed and base */
-  add(g, new THREE.Mesh(box(7.0, 0.84, 1.7), M.base), 'bed').position.set(0, BEDY, 0);
-  add(g, new THREE.Mesh(box(6.4, 0.16, 1.4), M.dark), 'bed').position.set(0, 0.08, 0);
-
-  /* ---- clamping unit (negative x) ---- */
-  const platen = (x, m, part) => {
-    const skin = m === M.steel ? [M.pClamp, M.pClamp, m, m, M.pClamp, M.pClamp] : m;
-    const p = add(g, new THREE.Mesh(box(0.30, 1.50, 1.50), skin), part);
-    p.position.set(x, AX, 0);
-    return p;
+/* a box standing out of a painted wall, textured by the paint it covers.
+   u0..u1, y0..y1 are metres on the wall image; P maps (u, y, depth) to the hall */
+function relief(P, W, H, u0, u1, y0, y1, d, pos, uv, idx) {
+  const quad = (a, b, c, e, ta, tb, tc, te) => {
+    const i = pos.length / 3;
+    for (const v of [a, b, c, e]) pos.push(...v);
+    for (const t of [ta, tb, tc, te]) uv.push(t[0] / W, t[1] / H);
+    idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   };
-  const endPlate = platen(-3.05, M.cover, 'platen-end');
-  const fixedPl  = platen(-0.55, M.steel, 'platen-fix');
-  const movingPl = platen(-1.95, M.steel, 'platen-mov');
-
-  const ties = [];
-  for (const dy of [0.52, -0.52]) for (const dz of [0.52, -0.52]) {
-    const t = add(g, new THREE.Mesh(cyl(0.075, 2.5, 16), M.chrome), 'tie');
-    t.rotation.z = Math.PI / 2;
-    t.position.set(-1.8, AX + dy, dz);
-    ties.push(t);
-  }
-
-  /* toggle linkage behind the moving platen */
-  const toggle = new THREE.Group();
-  for (const dz of [0.4, -0.4]) {
-    for (const [dx, dy] of [[0.45, 0.16], [0.95, -0.16]]) {
-      const l = add(toggle, new THREE.Mesh(box(0.85, 0.16, 0.16), M.steel), 'toggle');
-      l.position.set(-3.05 + dx, AX + dy, dz);
-    }
-  }
-  g.add(toggle);
-
-  /* ---- the mould, between the platens ---- */
-  const faces = (sides, ends) => [sides, sides, sides, sides, ends, ends];
-  const mouldFix = add(g, new THREE.Mesh(box(0.50, 1.05, 1.05), faces(M.pCool, M.steel)), 'mould-cav');
-  mouldFix.position.set(-0.95, AX, 0);
-  const mouldMov = add(g, new THREE.Mesh(box(0.50, 1.05, 1.05), faces(M.pEject, M.steel)), 'mould-core');
-  mouldMov.position.set(-1.55, AX, 0);
-
-  /* cooling lines along both halves */
-  const cools = [];
-  for (const host of [[-0.95], [-1.55]]) for (const dy of [0.3, -0.3]) for (const dz of [0.32, -0.32]) {
-    const c = add(g, new THREE.Mesh(cyl(0.045, 0.56, 10), M.chrome), 'cool');
-    c.rotation.z = Math.PI / 2;
-    c.position.set(host[0], AX + dy, dz);
-    cools.push(c);
-  }
-
-  /* the part itself, in the parting plane */
-  const partMesh = add(g, new THREE.Mesh(box(0.06, 0.62, 0.62),
-    new THREE.MeshStandardMaterial({ color: 0xff8a2a, emissive: 0xff6a10,
-      emissiveIntensity: 0.9, metalness: 0.05, roughness: 0.45 })), 'melt');
-  partMesh.position.set(-1.25, AX, 0);
-
-  /* ejector pins */
-  const pins = [];
-  for (const dy of [0.2, -0.2]) for (const dz of [0.2, -0.2]) {
-    const p = add(g, new THREE.Mesh(cyl(0.028, 0.5, 10), M.chrome), 'pin');
-    p.rotation.z = Math.PI / 2;
-    p.position.set(-1.85, AX + dy, dz);
-    pins.push(p);
-  }
-
-  /* a photograph of a real open mould, standing inside the clamp area, so
-     looking through the guard shows real tooling behind the modelled parts */
-  const bay = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.46), M.pBay);
-  bay.position.set(-1.7, AX, -0.78);
-  g.add(bay);
-
-  /* ---- guard over the clamp ---- */
-  const guard = new THREE.Group();
-  const pane = add(guard, new THREE.Mesh(box(2.3, 1.5, 0.04), M.glass), 'guard');
-  pane.position.set(-1.7, AX, 0.9);
-  for (const [dx, dy, w, h] of [[0, 0.78, 2.4, 0.1], [0, -0.78, 2.4, 0.1],
-                                [-1.2, 0, 0.1, 1.66], [1.2, 0, 0.1, 1.66]]) {
-    const f = add(guard, new THREE.Mesh(box(w, h, 0.1), M.yellow), 'guardframe');
-    f.position.set(-1.7 + dx, AX + dy, 0.9);
-  }
-  g.add(guard);
-
-  /* ---- injection unit (positive x) ---- */
-  const barrel = add(g, new THREE.Mesh(cyl(0.19, 2.3, 32), M.pBarrel), 'barrel');
-  barrel.rotation.z = Math.PI / 2; barrel.position.set(1.0, AX, 0);
-  for (let i = 0; i < 5; i++) {
-    const b = add(g, new THREE.Mesh(cyl(0.225, 0.18, 24), M.heater), 'heater');
-    b.rotation.z = Math.PI / 2; b.position.set(0.1 + i * 0.45, AX, 0);
-  }
-  const nozzle = add(g, new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.42, 20), M.steel), 'nozzle');
-  nozzle.rotation.z = Math.PI / 2; nozzle.position.set(-0.32, AX, 0);
-
-  const hopper = add(g, new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.1, 0.8, 28), M.pHopper), 'hopper');
-  hopper.position.set(2.0, AX + 0.78, 0);
-
-  const drive = add(g, new THREE.Mesh(box(0.9, 1.5, 1.2), M.cover), 'drive');
-  drive.position.set(2.75, AX, 0);
-
-  /* control panel you can walk up to */
-  const panel = add(g, new THREE.Mesh(box(0.5, 0.65, 0.1), M.dark), 'drive');
-  panel.position.set(-0.1, AX + 0.1, 0.92);
-  panel.rotation.y = -0.25;
-
-  /* ---- take-off conveyor ---- */
-  const belt = add(g, new THREE.Mesh(box(2.6, 0.1, 0.7),
-    [M.belt, M.belt, M.pBelt, M.belt, M.belt, M.belt]), 'belt');
-  belt.position.set(-4.3, 0.95, 0);
-  for (const dx of [-0.9, 0.9]) for (const dz of [-0.3, 0.3]) {
-    const leg = add(g, new THREE.Mesh(box(0.07, 0.95, 0.07), M.chrome), 'belt');
-    leg.position.set(-4.3 + dx, 0.48, dz);
-  }
-  const crate = add(g, new THREE.Mesh(box(1.0, 0.6, 0.9), M.crate), 'belt');
-  crate.position.set(-5.9, 0.3, 0);
-
-  scene.add(g);
-  return { group: g, AX, fixedPl, movingPl, mouldFix, mouldMov, partMesh, pins, ties,
-           cools, barrel, nozzle, hopper, belt, crate, toggle, guard };
+  const e = .025, m = Math.min;
+  quad(P(u0, y0, d), P(u1, y0, d), P(u1, y1, d), P(u0, y1, d), [u0, y0], [u1, y0], [u1, y1], [u0, y1]);
+  quad(P(u0, y0, 0), P(u0, y0, d), P(u0, y1, d), P(u0, y1, 0), [u0 + e, y0], [u0 + e + .01, y0], [u0 + e + .01, y1], [u0 + e, y1]);
+  quad(P(u1, y0, d), P(u1, y0, 0), P(u1, y1, 0), P(u1, y1, d), [u1 - e - .01, y0], [u1 - e, y0], [u1 - e, y1], [u1 - e - .01, y1]);
+  quad(P(u0, y1, d), P(u1, y1, d), P(u1, y1, 0), P(u0, y1, 0), [u0, y1 - e - .01], [u1, y1 - e - .01], [u1, y1 - e], [u0, y1 - e]);
+  quad(P(u0, y0, 0), P(u1, y0, 0), P(u1, y0, d), P(u0, y0, d), [u0, y0 + e], [u1, y0 + e], [u1, y0 + e + .01], [u0, y0 + e + .01]);
+}
+function reliefMesh(mat, W, H, list) {
+  const pos = [], uv = [], idx = [];
+  for (const [P, ...a] of list) relief(P, W, H, ...a, pos, uv, idx);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  return new THREE.Mesh(g, mat);
 }
 
-/* a flat footprint the player cannot walk through */
+export function buildHall(T) {
+  const g = new THREE.Group(), { x: X, z0, z1, h: H } = HALL;
+  const basic = (map, o = {}) => new THREE.MeshBasicMaterial({ map, ...o });
+  const mL = basic(T.wallL), mR = basic(T.wallR), mE = basic(T.endwall), mRoof = basic(T.roof);
+  const left = k => (u, y, d) => [-X + d, y, z1 - k * REP - u], right = k => (u, y, d) => [X - d, y, z0 + k * REP + u];
+  const L = [], R = [], IH = REP * 9 / 16;
+  for (let k = 0; k < 3; k++) {
+    const a = left(k), b = right(k);
+    L.push([a, 0, REP, 0, IH, 0]); R.push([b, 0, REP, 0, IH, 0]);
+    for (const [u0, u1] of [[0, .33], [4.69, 5.39], [9.73, 10.43], [14.78, REP]]) { L.push([a, u0, u1, 0, IH, .38]); R.push([b, u0, u1, 0, IH, .38]); }
+    L.push([a, 0, REP, 4.68, 4.83, .52]); R.push([b, 0, REP, 4.68, 4.82, .52]);
+    for (let i = 0; i < 3; i++) L.push([a, 1.36 + i * BAY, 3.69 + i * BAY, .27, .95, .13]);
+    for (const [u0, u1, y0, y1, d] of [[1.19, 2.10, 1.08, 2.40, .32], [2.41, 2.99, 1.30, 2.11, .22], [11.40, 12.80, 1.0, 2.6, .36], [1.58, 1.70, 2.42, 4.68, .07],
+      [2.63, 2.75, 2.12, 4.68, .07], [11.99, 12.13, 2.62, 4.68, .07], [8.06, 8.39, 1.15, 1.92, .17], [6.31, 7.45, 0, 2.17, .05]]) R.push([b, u0, u1, y0, y1, d]);
+  }
+  g.add(reliefMesh(mL, REP, IH, L), reliefMesh(mR, REP, IH, R));
+
+  /* round pipes and the wall duct, wearing the strip of wall painting they came from */
+  const pipe = (y0, y1, off, r) => {
+    const c = new THREE.CylinderGeometry(r, r, z1 - z0, 20, 1, true); c.rotateX(Math.PI / 2);
+    const p = c.attributes.position, uv = c.attributes.uv;
+    for (let i = 0; i < p.count; i++) { const f = .08 + .84 * (p.getY(i) / r * .5 + .5); uv.setXY(i, 0, (y0 + f * (y1 - y0)) / IH); }
+    /* repeat along the wall in whole paintings */
+    const parts = []; for (let k = 0; k < 3; k++) { const q = new THREE.CylinderGeometry(r, r, REP, 20, 1, true); q.rotateX(Math.PI / 2);
+      const pp = q.attributes.position, u2 = q.attributes.uv;
+      for (let i = 0; i < pp.count; i++) u2.setXY(i, pp.getZ(i) / REP + .5, (y0 + (.08 + .84 * (pp.getY(i) / r * .5 + .5)) * (y1 - y0)) / IH);
+      q.translate(X - off, (y0 + y1) / 2, z0 + (k + .5) * REP); parts.push(q); }
+    g.add(new THREE.Mesh(mergeGeometries(parts), mR));
+  };
+  pipe(6.58, 6.95, .62, .2); pipe(5.99, 6.14, .5, .065); pipe(5.64, 5.78, .5, .07); pipe(5.29, 5.43, .5, .07);
+
+  /* end walls */
+  const W = 22, EH = W * 9 / 16, E = [];
+  for (const P of [(u, y, d) => [-X + u, y, z0 + d], (u, y, d) => [X - u, y, z1 - d]]) {
+    E.push([P, 0, W, 0, EH, 0], [P, 7.6, 7.99, 0, 5.2, .28], [P, 14.02, 14.4, 0, 5.2, .28], [P, 7.6, 14.4, 5.17, 5.57, .42], [P, 16.38, 17.62, 0, 2.2, .05]);
+  }
+  g.add(reliefMesh(mE, W, EH, E));
+
+  /* roof: four paintings along the hall, every other one mirrored */
+  const rl = (z1 - z0) / 4, rp = [], ru = [], ri = [];
+  for (let k = 0; k < 4; k++) { const a = z0 + k * rl, b = a + rl, i = k * 4; rp.push(-X, H, a, X, H, a, X, H, b, -X, H, b);
+    const [p, q] = k % 2 ? [1, 0] : [0, 1]; ru.push(0, p, 1, p, 1, q, 0, q); ri.push(i, i + 1, i + 2, i, i + 2, i + 3); }
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2)); rg.setIndex(ri);
+  g.add(new THREE.Mesh(rg, mRoof));
+
+  /* steel trusses on every pillar pair */
+  const st = [], bar = (a, b, r) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], 0), l = d.length(); const c = new THREE.BoxGeometry(l, r, r);
+    c.rotateZ(Math.atan2(d.y, d.x)); c.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0); return c; };
+  const one = [bar([-X + .3, 7.35], [X - .3, 7.35], .15), bar([-X + .3, 8.38], [X - .3, 8.38], .15)];
+  for (let i = 0; i < 12; i++) { const a = -X + .5 + i * 1.75, b = a + 1.75; if (b < X) one.push(bar(i % 2 ? [a, 7.4] : [a, 8.35], i % 2 ? [b, 8.35] : [b, 7.4], .075)); }
+  const tr = merge(one);
+  for (let z = z1; z > z0 - .1; z -= BAY) { const c = tr.clone(); c.translate(0, 0, z); st.push(c); }
+  for (const x of [-7.4, -3.4, 3.4, 7.4]) { const b = new THREE.BoxGeometry(.1, .16, z1 - z0); b.translate(x, 8.3, (z0 + z1) / 2); st.push(b); }
+  g.add(new THREE.Mesh(merge(st), new THREE.MeshLambertMaterial({ color: 0xd9d8d3, emissive: 0x55544f })));
+
+  /* overhead ducts and bay lamps */
+  const mDuct = mR.clone(), dg = [];
+  for (const x of [-5.4, 5.4]) for (let k = 0; k < 3; k++) { const q = new THREE.CylinderGeometry(.34, .34, REP, 28, 1, true); q.rotateX(Math.PI / 2);
+    const p = q.attributes.position, u = q.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getZ(i) / REP + .5, (6.6 + .33 * (p.getY(i) / .68 + .5)) / IH);
+    q.translate(x, 6.92, z0 + (k + .5) * REP); dg.push(q); }
+  g.add(new THREE.Mesh(mergeGeometries(dg), mDuct));
+  const lamp = [], bulb = [];
+  for (let z = z1 - BAY / 2; z > z0; z -= BAY) for (const x of [-2.9, 2.9]) {
+    lamp.push(cyl('y', .16, 6.62, 6.95, x, z, 24), cyl('y', .3, 6.42, 6.64, x, z, 28, .16), cyl('y', .012, 6.95, 7.6, x, z, 6)); bulb.push(cyl('y', .27, 6.41, 6.425, x, z, 28)); }
+  g.add(new THREE.Mesh(merge(lamp), new THREE.MeshLambertMaterial({ color: 0x8d9296, emissive: 0x2a2b2c })), new THREE.Mesh(merge(bulb), new THREE.MeshBasicMaterial({ color: 0xfff6e2 })));
+  return g;
+}
+
+/* polished concrete: painted slab plus a soft mirror image of the hall */
+export class Floor {
+  constructor(T, mirror) {
+    const w = HALL.x * 2, l = HALL.z1 - HALL.z0, geo = new THREE.PlaneGeometry(w, l); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, (HALL.z0 + HALL.z1) / 2);
+    T.floor.repeat.set(w / 6, l / 6);
+    this.on = mirror; this.m = new THREE.Matrix4(); this.cam = new THREE.PerspectiveCamera();
+    this.rt = new THREE.WebGLRenderTarget(768, 512, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, type: THREE.HalfFloatType, samples: 0 });
+    const mat = new THREE.MeshStandardMaterial({ map: T.floor, roughness: .62, metalness: 0, envMapIntensity: .9 });
+    this.u = { tR: { value: this.rt.texture }, mR: { value: this.m }, kR: { value: mirror ? 1 : 0 } };
+    mat.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, this.u);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 mR; varying vec4 vR; varying vec3 vW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 wp=modelMatrix*vec4(position,1.); vW=wp.xyz; vR=mR*wp;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tR; uniform float kR; varying vec4 vR; varying vec3 vW;')
+        .replace('#include <opaque_fragment>', `
+          vec3 V=normalize(cameraPosition-vW); float c=max(V.y,0.); float F=(.07+.62*pow(1.-c,3.2))*kR;
+          float wear=dot(diffuseColor.rgb,vec3(.333)); vec2 ru=vR.xy/vR.w+(wear-.45)*vec2(.012,.03);
+          vec3 r=vec3(0.); float lod=2.0+1.6*c; vec2 px=vec2(.0035,.011)*(1.+c);
+          r+=textureLod(tR,ru,lod).rgb*.3; r+=textureLod(tR,ru+px,lod).rgb*.175; r+=textureLod(tR,ru-px,lod).rgb*.175;
+          r+=textureLod(tR,ru+vec2(0.,2.2*px.y),lod+.7).rgb*.175; r+=textureLod(tR,ru-vec2(0.,2.2*px.y),lod+.7).rgb*.175;
+          outgoingLight=mix(outgoingLight,r,clamp(F*(.75+.5*wear),0.,.8));
+          #include <opaque_fragment>`);
+    };
+    this.mesh = new THREE.Mesh(geo, mat); this.mesh.receiveShadow = true;
+  }
+  update(renderer, scene, cam) {
+    if (!this.on) return;
+    const v = this.cam, p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+    v.position.set(p.x, -p.y, p.z); v.up.set(up.x, -up.y, up.z).negate(); v.up.set(-up.x, up.y, -up.z);
+    v.up.set(up.x, -up.y, up.z); v.lookAt(p.x + dir.x, -p.y - dir.y, p.z + dir.z);
+    v.projectionMatrix.copy(cam.projectionMatrix); v.projectionMatrixInverse.copy(cam.projectionMatrixInverse); v.updateMatrixWorld();
+    this.m.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(v.projectionMatrix).multiply(v.matrixWorldInverse);
+    const su = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; this.mesh.visible = false;
+    renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(scene, v); renderer.setRenderTarget(null);
+    this.mesh.visible = true; renderer.shadowMap.autoUpdate = su;
+  }
+}
+
+export function crateGeo(w = .6, h = .42, d = .4, t = .022) {
+  const p = [], u = [], c = [], ix = [];
+  const q = (a, b, cc, e, uv, s) => { const i = p.length / 3; p.push(...a, ...b, ...cc, ...e); u.push(...uv); for (let k = 0; k < 4; k++) c.push(s, s, s); ix.push(i, i + 1, i + 2, i, i + 2, i + 3); };
+  const F = [0, 0, 1, 0, 1, .93, 0, .93], x = w / 2, z = d / 2, X = x - t, Z = z - t, B = [.25, .3, .3, .3, .3, .35, .25, .35];
+  q([-x, 0, z], [x, 0, z], [x, h, z], [-x, h, z], F, 1); q([x, 0, -z], [-x, 0, -z], [-x, h, -z], [x, h, -z], F, .8);
+  q([x, 0, z], [x, 0, -z], [x, h, -z], [x, h, z], F, .9); q([-x, 0, -z], [-x, 0, z], [-x, h, z], [-x, h, -z], F, .9);
+  q([X, .03, -Z], [-X, .03, -Z], [-X, h, -Z], [X, h, -Z].map((v, i) => v), F, .45);
+  const inn = [[-X, -Z, X, -Z], [X, -Z, X, Z], [X, Z, -X, Z], [-X, Z, -X, -Z]];
+  for (const [a, b, e, f] of inn) q([a, .03, b], [e, .03, f], [e, h, f], [a, h, b], F, .42);
+  q([-X, .03, Z], [X, .03, Z], [X, .03, -Z], [-X, .03, -Z], B, .35);
+  for (const [a, b, e, f] of [[-x, x, Z, z], [-x, x, -z, -Z], [-x, -X, -Z, Z], [X, x, -Z, Z]]) q([a, h, f], [b, h, f], [b, h, e], [a, h, e], B, 1.15);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
+}
+
+export function buildProps(T, scene) {
+  const g = new THREE.Group(); scene.add(g);
+  const crate = new THREE.MeshStandardMaterial({ map: T.crate, alphaTest: .5, roughness: .55, vertexColors: true, side: THREE.DoubleSide });
+  const wood = new THREE.MeshStandardMaterial({ color: 0xb08a5c, roughness: .9 }), cg = crateGeo();
+  const pallet = merge([...[-.36, -.18, 0, .18, .36].map(z => rbox(-.6, .6, .122, .144, z - .05, z + .05, 0)), ...[-.52, 0, .52].flatMap(x => [rbox(x - .07, x + .07, .022, .122, -.4, .4, 0)]), rbox(-.6, .6, 0, .022, -.4, -.3, 0), rbox(-.6, .6, 0, .022, .3, .4, 0), rbox(-.6, .6, 0, .022, -.05, .05, 0)]);
+  const blob = (x, z, w, d, o = .75) => { const p = new THREE.PlaneGeometry(w * 1.68, d * 1.68); p.rotateX(-Math.PI / 2); const m = new THREE.Mesh(p, new THREE.MeshBasicMaterial({ map: T.blob, transparent: true, opacity: o, depthWrite: false, toneMapped: false })); m.position.set(x, .006, z); m.renderOrder = 1; g.add(m); };
+  const put = (geo, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const stack = (x, z, ry, n) => { put(pallet, wood, x, 0, z, ry); blob(x, z, ry ? 1 : 1.4, ry ? 1.4 : 1, .8); const c = Math.cos(ry), s = Math.sin(ry);
+    for (let i = 0; i < n; i++) { const a = (i % 4), px = a % 2 ? .305 : -.305, pz = a > 1 ? .205 : -.205; put(cg, crate, x + px * c + pz * s, .144 + Math.floor(i / 4) * .405, z - px * s + pz * c, ry); } };
+  stack(-4.9, 1.7, 0, 12); stack(-5.0, -7.2, 0, 8); stack(-5.1, -15.4, 0, 12); stack(6.6, 4.8, 1.57, 10); stack(8.4, 4.9, 1.57, 12); stack(8.3, -11.5, 1.57, 12);
+  /* plants by the windows */
+  const leaf = t => new THREE.MeshLambertMaterial({ map: t, alphaTest: .42, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .28 });
+  const lf = leaf(T.ficus), lp = leaf(T.palm), p1 = new THREE.MeshStandardMaterial({ map: T.pot1, roughness: .9 }), p2 = new THREE.MeshStandardMaterial({ map: T.pot2, roughness: .8 }), pot = new THREE.BoxGeometry(.62, .62, .62);
+  const soil = new THREE.MeshStandardMaterial({ color: 0x33271c, roughness: 1 }), sg = new THREE.PlaneGeometry(.55, .55).rotateX(-Math.PI / 2);
+  const plant = (x, z, f, s) => { put(pot, f ? p1 : p2, x, .31, z, .1); put(sg, soil, x, .622, z, .1); blob(x, z, .8, .8, .7);
+    const w = (f ? 1.52 : 1.66) * s, h = 1.75 * s; for (let i = 0; i < 4; i++) { const q = put(new THREE.PlaneGeometry(w, h), f ? lf : lp, x, .6 + h / 2 - .02, z, i * Math.PI / 4 + .3); q.castShadow = i === 0; } };
+  plant(-9.6, 5.0, 1, 1.1); plant(-9.5, 3.9, 0, .85); plant(-9.6, .2, 0, 1.15); plant(-9.5, -5.2, 1, 1); plant(-9.6, -10.2, 0, 1); plant(9.6, 9.8, 1, 1.15); plant(-9.6, -15.4, 1, 1.1); plant(4.3, -29.2, 0, 1.1);
+  /* painted walkways */
+  const lines = []; const ln = (x0, x1, z0, z1) => { const p = new THREE.PlaneGeometry(x1 - x0, z1 - z0); p.rotateX(-Math.PI / 2); p.translate((x0 + x1) / 2, .004, (z0 + z1) / 2); lines.push(p); };
+  for (const z of [0, -8.5, -17]) { ln(-6.2, 6.0, z + 2.75, z + 2.85); ln(-6.2, 6.0, z - 1.95, z - 1.85); ln(-6.2, -6.1, z - 1.9, z + 2.8); ln(5.9, 6.0, z - 1.9, z + 2.8); }
+  ln(-6.2, 6.0, 4.55, 4.65); ln(-7.6, -7.5, HALL.z0 + 1, HALL.z1 - 1); ln(7.4, 7.5, HALL.z0 + 1, HALL.z1 - 1);
+  const lm = new THREE.Mesh(mergeGeometries(lines), new THREE.MeshStandardMaterial({ color: 0xe3b01d, roughness: .7, transparent: true, opacity: .82, depthWrite: false })); lm.receiveShadow = true; g.add(lm);
+  return { g, blob, crateMat: crate };
+}
+
+/* ---------------------------------------------------------------- machines */
+export function buildMachines(T, renderer, scene) {
+  const ext = exterior(), depth = depthMaps(renderer, Object.values(ext));
+  const std = (color, metalness, roughness, o = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...o });
+  const M = { chrome: std(0xe2e6ea, 1, .13), dark: std(0x3b424d, .35, .45), platen: std(0x565d66, .55, .42), cast: std(0x6d747d, .6, .42), link: std(0xa6adb4, .75, .34), tool: std(0xa9adb1, .85, .34), tool2: std(0xbfc3c6, .9, .27),
+    faceCav: std(0xffffff, .35, .32, { map: T.cav }), faceCore: std(0xffffff, .35, .32, { map: T.core }), brass: std(0xc79c4e, .95, .28), steel: std(0x9a9ea3, .9, .35), screw: std(0xc4c8cc, .95, .24),
+    hoseBlue: std(0x1f5fc4, 0, .38), hoseRed: std(0xc02418, 0, .38), belt: std(0x256b45, 0, .75), alu: std(0xc3c7ca, .8, .38), lamp: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    water: new THREE.MeshBasicMaterial({ color: 0x3fa9ff }), melt: new THREE.MeshBasicMaterial({ color: 0xff8a2a }), part: std(0xf3ecdd, 0, .35),
+    skin: std(0xeaf3ff, 0, .25, { transparent: true, opacity: .3, depthWrite: false }), glass: std(0xdfeef2, 0, .04, { transparent: true, opacity: .1, depthWrite: false, envMapIntensity: 1.6 }) };
+  const tex = T, all = [];
+  const mats = {}; const look = { hopper: { roughness: .3, metalness: .25 }, barrel: { roughness: .35, metalness: .3 }, heater: { roughness: .4, metalness: .25 }, carriage: { roughness: .4, metalness: .15 } };
+  for (const z of [0, -8.5, -17]) {
+    const g = new THREE.Group(); g.position.z = z; const main = z === 0, X = {};
+    for (const [k, geo] of Object.entries(ext)) {
+      const m = new THREE.Mesh(geo, main ? skinMaterial(tex, depth, look[k]) : (mats[k] ||= skinMaterial(tex, depth, look[k])));
+      m.castShadow = m.receiveShadow = true; m.userData.part = PART_OF[k]; m.userData.group = k; g.add(m); X[k] = m;
+    }
+    const R = interior(M); g.add(R.g); scene.add(g); all.push({ g, X, R, z });
+    pose(R, { open: main ? 1 : (z === -17 ? 1 : 0), eject: 0, fill: 1, skin: .1, screwX: 0, turn: 0, n: 2, L: .12, W: .06, h: .002, showPart: !main && z !== -17 });
+    R.xrayOnly.forEach(m => { m.visible = false; });
+  }
+  const me = all[0]; me.M = M;
+  me.xray = on => {
+    for (const k of SEE_THROUGH) { const m = me.X[k].material; m.transparent = on; m.opacity = on ? .13 : 1; m.depthWrite = !on; m.needsUpdate = true; me.X[k].castShadow = !on; me.X[k].renderOrder = on ? 5 : 0; }
+    for (const k of ['tool', 'tool2', 'faceCav', 'faceCore']) { const m = M[k]; if (!me['m_' + k]) me['m_' + k] = m; }
+    me.R.g.traverse(o => { if (o.isMesh && ['mould-cav', 'mould-core'].includes(o.userData.part)) {
+      if (!o.userData.base) { o.userData.base = o.material; o.userData.thin = o.material.clone(); Object.assign(o.userData.thin, { transparent: true, opacity: .2, depthWrite: false }); }
+      o.material = on ? o.userData.thin : o.userData.base; o.renderOrder = on ? 4 : 0; } });
+    me.R.xrayOnly.forEach(m => { m.visible = on; }); me.R.lines.forEach(m => { m.visible = on; }); me.isX = on;
+  };
+  me.door = f => { me.X.door.position.x = me.R.glass.position.x = -1.58 * f; };
+  /* live screen */
+  const cv = document.createElement('canvas'); cv.width = 440; cv.height = 512; const st = new THREE.CanvasTexture(cv); st.colorSpace = THREE.SRGBColorSpace; st.anisotropy = 8;
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.318, .378), new THREE.MeshBasicMaterial({ map: st })); scr.position.set(.01, 1.805, .9285); scr.userData.part = 'hmi'; me.g.add(scr);
+  me.screen = { cv, tex: st };
+  const light = new THREE.PointLight(0xfff4e4, 1.1, 2.6, 1.6); light.position.set(-1.1, 2.1, .5); me.g.add(light); me.light = light;
+  return me;
+}
+
 export const BLOCKERS = [
-  { x: 0,    z: 0,   w: 7.4, d: 2.1 },   /* the machine */
-  { x: -4.3, z: 0,   w: 2.8, d: 1.0 },   /* conveyor    */
-  { x: -5.9, z: 0,   w: 1.2, d: 1.1 },   /* crate       */
-  { x: -8.6, z: 4.8, w: 3.4, d: 2.6 }    /* pallets     */
+  ...[0, -8.5, -17].flatMap(z => [{ x0: -3.75, x1: 3.75, z0: z - .95, z1: z + .97 }, { x0: -1.42, x1: -.44, z0: z + .9, z1: z + 2.55 }]),
+  { x0: -5.6, x1: -4.2, z0: 1.2, z1: 2.2 }, { x0: -5.7, x1: -4.3, z0: -7.7, z1: -6.7 }, { x0: -5.8, x1: -4.4, z0: -15.9, z1: -14.9 },
+  { x0: 6.1, x1: 7.1, z0: 4.1, z1: 5.5 }, { x0: 7.9, x1: 8.9, z0: 4.2, z1: 5.6 }, { x0: 7.8, x1: 8.8, z0: -12.2, z1: -10.8 }
 ];

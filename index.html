@@ -2,83 +2,66 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>ME455 — Injection Moulding Digital Twin</title>
-<meta name="claude:search" content="A first-person 3-D factory you can walk around: a complete injection moulding machine modelled to scale that you approach on foot, look at, inspect part by part, and run. Mouse looks, WASD walks, E inspects whatever is under the crosshair. The clamp opens, the screw feeds, the part cools and drops to the conveyor, all driven by a physics solver for filling pressure, clamp force, cooling time, cycle time and shrinkage. A university mechanical engineering course project.">
+<meta name="claude:search" content="A first-person 3-D factory: walk up to a full-size injection moulding machine, start it from its own control panel, open the guard and look inside every part while a physics solver drives filling, packing, cooling and ejection.">
 <link rel="stylesheet" href="css/game.css">
-<script type="importmap">
-{"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-}}
-</script>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/"}}</script>
 </head>
 <body>
-
-<canvas id="view"></canvas>
-
-<!-- crosshair and the thing you are looking at -->
+<canvas id="view" aria-label="Factory floor in 3-D"></canvas>
 <div id="cross"></div>
-<div id="prompt"><b>E</b> <span id="look"></span></div>
+<div id="prompt"><b>E</b><span id="look"></span></div>
 
-<!-- top left: what the machine is doing -->
-<div id="status">
-  <div id="stage">FILLING</div>
-  <div id="clock"></div>
-</div>
+<div id="status"><div id="stage">READY</div><div id="clock"></div><div class="track"><div id="prog"></div></div></div>
+<div id="side"><div id="readout"></div><div id="alarm"></div></div>
 
-<!-- top right: the numbers -->
-<div id="readout"></div>
-<div id="alarm"></div>
-
-<!-- bottom: controls -->
 <div id="bar">
-  <button id="runBtn" class="on">⏸ Stop the machine</button>
-  <button id="panelBtn">⚙ Machine settings <kbd>Tab</kbd></button>
-  <a class="btn" href="dashboard.html">Charts &amp; model</a>
-  <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · mouse look · <kbd>E</kbd> inspect · <kbd>Shift</kbd> run</span>
+  <button id="runBtn" class="on">Start machine</button>
+  <button id="panelBtn">Settings</button>
+  <button id="doorBtn">Open guard</button>
+  <button id="xBtn">X-ray</button>
+  <button id="partsBtn">Look inside</button>
+  <a class="btn" href="dashboard.html">Charts and model</a>
+  <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>E</kbd> use <kbd>X</kbd> x-ray <kbd>G</kbd> guard <button id="lookBtn">lock mouse</button></span>
 </div>
+<div id="stick"><div id="knob"></div></div>
+<div id="toast" role="status"></div>
 
-<div id="hint" class="on">click to look around</div>
-
-<!-- the inspect card -->
-<div id="card">
-  <button id="cClose" aria-label="Close">✕</button>
-  <div class="cg" id="cGroup"></div>
-  <div class="cn" id="cName"></div>
+<aside id="card">
+  <button id="cClose" aria-label="Close">Close</button>
+  <div class="cg" id="cGroup"></div><h2 id="cName"></h2>
+  <p id="cWhat"></p><div id="cFigs"></div>
   <img id="cPhoto" alt="">
-  <p class="cw" id="cWhat"></p>
-  <div id="cFigs"></div>
-</div>
+  <div class="nav"><button id="cPrev">Previous part</button><button id="cNext">Next part</button></div>
+  <div class="tip">Drag to look round it, scroll to go closer.</div>
+</aside>
 
-<!-- the settings panel -->
-<div id="panel">
-  <div class="ph">Machine settings<button id="panelClose">✕</button></div>
-  <label>Material</label>
-  <select id="mat"></select>
-  <div class="row">
-    <div><label>Flow length L (mm)</label><input type="number" id="L" value="120" step="5"></div>
-    <div><label>Width W (mm)</label><input type="number" id="W" value="60" step="5"></div>
-  </div>
-  <label>Wall thickness <span class="v" id="hV">2.00 mm</span></label>
-  <input type="range" id="h" min="0.5" max="6" step="0.1" value="2">
-  <label>Melt temperature <span class="v" id="TmV">230 °C</span></label>
-  <input type="range" id="Tm" min="150" max="300" step="1" value="230">
-  <label>Mould temperature <span class="v" id="TwV">30 °C</span></label>
-  <input type="range" id="Tw" min="10" max="110" step="1" value="30">
-  <label>Filling time <span class="v" id="tfV">1.00 s</span></label>
-  <input type="range" id="tf" min="0.1" max="5" step="0.05" value="1">
-  <label>Holding pressure <span class="v" id="phV">35 MPa</span></label>
-  <input type="range" id="ph" min="0" max="120" step="1" value="35">
-  <label>Holding time <span class="v" id="tpV">3.0 s</span></label>
-  <input type="range" id="tp" min="0" max="15" step="0.5" value="3">
-  <div class="row">
-    <div><label>Cavities</label><input type="number" id="ncav" value="2" min="1" step="1"></div>
-    <div><label>Clamp capacity <span class="v" id="tonV">150 t</span></label>
-      <input type="range" id="ton" min="25" max="800" step="5" value="150"></div>
+<aside id="panel">
+  <div class="ph">Machine settings<button id="panelClose" aria-label="Close settings">Close</button></div>
+  <button id="pStart" class="big">Start machine</button>
+  <label for="mat">Material</label><select id="mat"></select>
+  <div class="row"><div><label for="L">Flow length (mm)</label><input type="number" id="L" value="120" min="20" max="400" step="5"></div><div><label for="W">Width (mm)</label><input type="number" id="W" value="60" min="10" max="300" step="5"></div></div>
+  <label for="h">Wall thickness <span class="v" id="hV"></span></label><input type="range" id="h" min="0.5" max="6" step="0.1" value="2">
+  <label for="Tm">Melt temperature <span class="v" id="TmV"></span></label><input type="range" id="Tm" min="150" max="300" value="230">
+  <label for="Tw">Mould temperature <span class="v" id="TwV"></span></label><input type="range" id="Tw" min="10" max="110" value="30">
+  <label for="tf">Filling time <span class="v" id="tfV"></span></label><input type="range" id="tf" min="0.1" max="5" step="0.05" value="1">
+  <label for="ph">Holding pressure <span class="v" id="phV"></span></label><input type="range" id="ph" min="0" max="120" value="35">
+  <label for="tp">Holding time <span class="v" id="tpV"></span></label><input type="range" id="tp" min="0" max="15" step="0.5" value="3">
+  <div class="row"><div><label for="ncav">Cavities</label><input type="number" id="ncav" value="2" min="1" max="16"></div><div><label for="ton">Capacity <span class="v" id="tonV"></span></label><input type="range" id="ton" min="25" max="800" step="5" value="150"></div></div>
+  <label for="speed">Playback speed <span class="v" id="spV">1×</span></label><input type="range" id="speed" min="0.25" max="4" step="0.25" value="1">
+</aside>
+
+<div id="intro">
+  <div class="box">
+    <p class="g">ME455 Group 1, project 2.4<br>Ahmed Emad Malek, Hasan Mücahit Akdoğan</p>
+    <h1>Injection moulding digital twin</h1>
+    <p>You are on the factory floor. Walk to the machine, start it at its control panel, and look inside while it runs.</p>
+    <button id="go" disabled>Loading the factory</button>
+    <div class="track"><div id="load"></div></div><p id="err"></p>
+    <p class="how">Move the mouse to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to walk, <kbd>E</kbd> or click to use what you see. On a phone: left thumb walks, right thumb looks, tap to use.</p>
   </div>
 </div>
-
 <script type="module" src="js/game.js"></script>
 </body>
 </html>
