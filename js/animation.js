@@ -124,7 +124,7 @@ export const PARTS = [
                ['No-flow temperature', r.mat.T_nf + ' °C'],
                ['Demould temperature', r.T_eject + ' °C']] },
   { id: 'skin', name: 'Frozen skin', group: 'Mould',
-    photo: 'assets/parts/part.jpg',
+    photo: 'assets/parts/skin.jpg',
     what: 'The solid layer that forms against the cold steel the instant melt touches it. It narrows the channel the rest of the shot has to flow through, which is what the C_f correction accounts for.',
     fig: r => [['Skin at end of fill', (r.s_f * 1000).toFixed(2) + ' mm'],
                ['Effective thickness', (r.h_eff * 1000).toFixed(2) + ' mm'],

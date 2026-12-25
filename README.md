@@ -226,6 +226,13 @@ visible, which the photographs cannot show.
 
 ### Inspecting the machine
 
+Every part opens with its own photograph. `assets/parts/` holds close-ups of the hopper, barrel
+and heater bands, screw, nozzle, cooling channels, ejector pins, clamping unit with its tie bars
+and toggle linkage, the take-off conveyor, a moulded part and a polished section through the wall
+showing the frozen skin either side of the core. These are AI-generated illustrations like the
+stage plates (§9) - scenery for the part being described, never a source of data.
+
+
 In the 3-D view every part is pickable. Hovering highlights it; clicking opens an inspector that
 gives the part's name, what it is for, and the quantities from the solver that it governs - the tie
 bars report the force per bar and the percentage of machine capacity used, the cooling channels
