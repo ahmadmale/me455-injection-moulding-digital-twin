@@ -164,24 +164,38 @@ function screen(r, Tn, now) {
 const EYE = 1.68, me = { x: 1.9, z: 6.6, yaw: .2, pitch: -.045, yT: .2, pT: -.045, bob: 0, vx: 0, vz: 0 };
 const keys = new Set(); let locked = false, drag = null, entered = false, mouse = null, focus = null, panel = false;
 const look = (dx, dy, k = .0023) => { if (focus) { focus.oy = clamp(focus.oy - dx * k, -1.2, 1.2); focus.op = clamp(focus.op + dy * k, -.5, .8); return; } me.yT -= dx * k; me.pT = clamp(me.pT - dy * k, -1.35, 1.35); };
-const lock = () => { if (touch || !canvas.requestPointerLock) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* dragging still works */ } };
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; document.body.classList.toggle('locked', locked); });
-document.addEventListener('mousemove', e => { if (locked) look(e.movementX, e.movementY); });
-canvas.addEventListener('pointerdown', e => { if (!entered || e.pointerType === 'touch') return; drag = { x: e.clientX, y: e.clientY, d: 0 }; });
+/* Two ways to look, no button held in either. If the browser lets the page capture the
+   mouse, it works like any first-person game. If not (some embedded pages forbid it), the
+   view follows the visible cursor: sideways movement turns you, height sets how far up or
+   down you look, and resting near the left or right edge keeps you turning. */
+let canLock = !touch && !!canvas.requestPointerLock, everLocked = false, edge = 0;
+const lock = () => { if (!canLock || locked) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(noLock); } catch { noLock(); } };
+const noLock = () => { if (!everLocked) { canLock = false; $('lookBtn').hidden = true; } };
+document.addEventListener('pointerlockerror', noLock);
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) { everLocked = true; edge = 0; } mouse = null; document.body.classList.toggle('locked', locked); });
+document.addEventListener('mousemove', e => { if (locked) look(clamp(e.movementX, -250, 250), clamp(e.movementY, -250, 250)); });
+canvas.addEventListener('pointerdown', e => { canvas.focus({ preventScroll: true }); if (!entered || e.pointerType === 'touch') return; drag = { x: e.clientX, y: e.clientY, d: 0 }; });
 addEventListener('pointermove', e => {
-  if (e.pointerType === 'touch') return; mouse = { x: e.clientX, y: e.clientY, ui: e.target !== canvas };
-  if (drag && !locked) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.d += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY; look(-dx, -dy, .0034); }
+  if (e.pointerType === 'touch' || locked) return; const ui = e.target !== canvas, old = mouse; mouse = { x: e.clientX, y: e.clientY, ui };
+  if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.d += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY; if (focus) look(-dx, -dy, .0034); }
+  edge = 0; if (!entered || focus || panel || ui) return;
+  if (old && !old.ui) me.yT -= clamp(e.clientX - old.x, -120, 120) * 2.6 / Math.max(500, W);
+  me.pT = -.03 + (.5 - e.clientY / H) * 1.7;
+  const u = e.clientX / W * 2 - 1, q = clamp((Math.abs(u) - .6) / .38, 0, 1); edge = -Math.sign(u) * q * q * 2.1;
 });
-addEventListener('pointerup', () => { if (drag && drag.d < 6) act(); drag = null; });
+document.documentElement.addEventListener('pointerleave', () => { mouse = null; edge = 0; });
+addEventListener('pointerup', e => { if (drag && drag.d < 12) { const h = hov; act(); if (!h && !focus && !panel && e.target === canvas) lock(); } drag = null; });
 canvas.addEventListener('wheel', e => { if (focus) focus.zoom = clamp(focus.zoom * (1 + e.deltaY * .0011), .35, 1.8); e.preventDefault(); }, { passive: false });
+/* physical keys, so W A S D also work with an Arabic or Turkish keyboard selected */
+const keyOf = e => { const c = e.code || ''; return c.startsWith('Key') ? c.slice(3).toLowerCase() : c.startsWith('Shift') ? 'shift' : (e.key || '').toLowerCase(); };
 addEventListener('keydown', e => {
-  if (e.target.matches && e.target.matches('input,select')) return; const k = e.key.toLowerCase();
-  if (!entered) { if (k === 'enter' || k === ' ') enter(); return; }
+  if (e.target.matches && e.target.matches('input,select')) return; const k = keyOf(e);
+  if (e.ctrlKey || e.metaKey || e.altKey) return; if (!entered) { if (k === 'enter' || k === ' ') enter(); return; }
   if (k === 'e' || k === 'enter') { focus ? closeCard() : act(); } else if (k === 'x') setX(!ME.isX); else if (k === 'g') toggleDoor(); else if (k === 'p') start();
   else if (k === 'tab') openPanel(!panel); else if (k === 'escape') { panel ? openPanel(false) : closeCard(); } else if (focus && (k === 'arrowright' || k === 'arrowleft')) step(k === 'arrowright' ? 1 : -1);
   else { keys.add(k); if (!k.startsWith('arrow')) return; } e.preventDefault();
 });
-addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
+addEventListener('keyup', e => keys.delete(keyOf(e))); addEventListener('blur', () => { keys.clear(); edge = 0; });
 let stick = null, swipe = null;
 canvas.addEventListener('touchstart', e => { for (const t of e.changedTouches) { if (t.clientX < W * .42 && !stick && !focus) { stick = { id: t.identifier, x: t.clientX, y: t.clientY, dx: 0, dy: 0 }; const s = $('stick'); s.style.left = t.clientX + 'px'; s.style.top = t.clientY + 'px'; s.classList.add('on'); } else if (!swipe) swipe = { id: t.identifier, x: t.clientX, y: t.clientY, d: 0 }; } }, { passive: true });
 canvas.addEventListener('touchmove', e => { for (const t of e.changedTouches) { if (stick && t.identifier === stick.id) { stick.dx = clamp((t.clientX - stick.x) / 52, -1, 1); stick.dy = clamp((t.clientY - stick.y) / 52, -1, 1); $('knob').style.transform = `translate(${stick.dx * 34}px,${stick.dy * 34}px)`; }
@@ -191,16 +205,16 @@ canvas.addEventListener('touchend', tend); canvas.addEventListener('touchcancel'
 
 const hit = (x, z) => Math.abs(x) > HALL.x - .75 || z < HALL.z0 + .9 || z > HALL.z1 - .9 || BLOCKERS.some(b => x > b.x0 - .3 && x < b.x1 + .3 && z > b.z0 - .3 && z < b.z1 + .3);
 function walk(dt) {
-  const on = (...a) => a.some(k => keys.has(k)); let f = (on('w', 'arrowup') ? 1 : 0) - (on('s', 'arrowdown') ? 1 : 0), s = (on('d') ? 1 : 0) - (on('a') ? 1 : 0);
-  if (on('arrowleft')) me.yT += dt * 1.9; if (on('arrowright')) me.yT -= dt * 1.9; if (stick) { f = -stick.dy; s = stick.dx; }
-  const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; } const v = 2.2 * (on('shift') ? 1.9 : 1), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw), k = 1 - Math.exp(-dt * 9);
+  const on = (...a) => a.some(k => keys.has(k)); let f = (on('w', 'arrowup') ? 1 : 0) - (on('s', 'arrowdown') ? 1 : 0), s = (on('d', 'arrowright') ? 1 : 0) - (on('a', 'arrowleft') ? 1 : 0);
+  me.yT += edge * dt; if (stick) { f = -stick.dy; s = stick.dx; }
+  const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; } const v = 2.9 * (on('shift') ? 1.8 : 1), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw), k = 1 - Math.exp(-dt * 9);
   me.vx += ((-sn * f + cs * s) * v - me.vx) * k; me.vz += ((-cs * f - sn * s) * v - me.vz) * k;
   if (!hit(me.x + me.vx * dt, me.z)) me.x += me.vx * dt; else me.vx = 0; if (!hit(me.x, me.z + me.vz * dt)) me.z += me.vz * dt; else me.vz = 0;
   const sp = Math.hypot(me.vx, me.vz); me.bob += sp * dt * 3.6; me.amp = (me.amp || 0) + ((sp > .2 ? 1 : 0) - (me.amp || 0)) * k;
 }
 const cpos = new THREE.Vector3(), cq = new THREE.Quaternion(), tq = new THREE.Quaternion(), tmp = new THREE.PerspectiveCamera(), tv = new THREE.Vector3(); let blend = 0;
 function place(dt) {
-  const k = 1 - Math.exp(-dt * 24); me.yaw += (me.yT - me.yaw) * k; me.pitch += (me.pT - me.pitch) * k;
+  const k = 1 - Math.exp(-dt * (locked || swipe ? 26 : 13)); me.yaw += (me.yT - me.yaw) * k; me.pitch += (me.pT - me.pitch) * k;
   cpos.set(me.x, EYE + Math.sin(me.bob) * .022 * (me.amp || 0), me.z); cq.setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ'));
   if (focus) focus.b = Math.min(1, focus.b + dt * 1.5);
   if (focus) {
@@ -244,17 +258,19 @@ function openCard(id) {
 }
 function figs() { const id = $('card').dataset.id, p = INFO[id]; if (p) $('cFigs').innerHTML = [...(p.fig(cached) || []), ...(id === 'melt' || id === 'skin' ? [['Shown at', PART_SCALE + '× real size']] : [])].map(([a, b]) => `<div class="fg"><span>${a}</span><b>${b}</b></div>`).join(''); }
 const step = d => { const i = ORDER.indexOf(focus.id); openCard(ORDER[(i + d + ORDER.length) % ORDER.length]); };
-function closeCard() { if (!focus) return; const x = focus.x0; focus = null; setX(x); $('card').classList.remove('on'); document.body.classList.remove('focus'); }
-function openPanel(on) { panel = on; $('panel').classList.toggle('on', on); document.body.classList.toggle('panel', on); if (on && document.pointerLockElement) document.exitPointerLock(); if (!on && focus && focus.id === 'hmi' && !$('card').classList.contains('on')) closeCard(); }
+function closeCard() { if (!focus) return; const x = focus.x0; focus = null; setX(x); $('card').classList.remove('on'); document.body.classList.remove('focus'); back(); }
+/* hand the keyboard and mouse back to walking after a menu */
+function back() { if (document.activeElement && document.activeElement !== canvas) document.activeElement.blur(); canvas.focus({ preventScroll: true }); mouse = null; edge = 0; if (everLocked) lock(); }
+function openPanel(on) { panel = on; $('panel').classList.toggle('on', on); document.body.classList.toggle('panel', on); if (on && document.pointerLockElement) document.exitPointerLock(); if (!on && focus && focus.id === 'hmi' && !$('card').classList.contains('on')) closeCard(); else if (!on && !focus) back(); }
 function setX(on) { ME.xray(on); if (focus) ME.R.lines.forEach(m => { m.visible = on && focus.id === 'cool'; }); $('xBtn').classList.toggle('on', on); }
 let tt = 0; function toast(s) { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 3600); }
-function enter() { entered = true; $('intro').classList.add('gone'); document.body.classList.add('in'); lock(); }
+function enter() { entered = true; $('intro').classList.add('gone'); document.body.classList.add('in'); canvas.focus({ preventScroll: true }); lock(); }
 
 $('cClose').onclick = closeCard; $('cPrev').onclick = () => step(-1); $('cNext').onclick = () => step(1);
 $('runBtn').onclick = start; $('pStart').onclick = start; $('panelBtn').onclick = () => openPanel(!panel); $('panelClose').onclick = () => openPanel(false);
 $('xBtn').onclick = () => setX(!ME.isX); $('doorBtn').onclick = toggleDoor; $('partsBtn').onclick = () => openCard(focus ? focus.id : 'mould-core'); $('lookBtn').onclick = lock;
 $('speed').oninput = () => { sim.speed = +$('speed').value; $('spV').textContent = sim.speed + '×'; }; $('go').onclick = enter;
-document.querySelectorAll('#bar button').forEach(b => b.addEventListener('click', () => b.blur()));
+document.querySelectorAll('#bar button').forEach(b => b.addEventListener('click', () => { b.blur(); if (!focus && !panel) canvas.focus({ preventScroll: true }); }));
 
 /* ------------------------------------------------------------ status text */
 const SAY = {
@@ -274,7 +290,7 @@ function hud(r, Tn, now) {
 /* ------------------------------------------------------------ boot */
 let floor = null, last = 0, slow = 0, frames = 0;
 function frame(ts, once) {
-  const raw = last ? (ts - last) / 1000 : 0, dt = Math.min(.05, raw); last = ts; const now = ts / 1000, r = solve();
+  const raw = last ? (ts - last) / 1000 : 0, dt = Math.min(.09, raw); last = ts; const now = ts / 1000, r = solve();
   if (entered && !focus && !panel) walk(dt); const Tn = drive(r, dt); place(dt); hover(); screen(r, Tn, now); hud(r, Tn, now);
   camera.updateMatrixWorld(); floor.update(renderer, scene, camera); renderer.render(scene, camera);
   if (!once) { frames++; slow += raw; if (frames === 50) { const a = slow / 50; if (a > .034 && ratio > .7) { ratio = Math.max(.7, ratio * .78); size(); } else if (a > .034 && floor.on) { floor.on = false; floor.u.kR.value = 0; } frames = 0; slow = 0; } requestAnimationFrame(frame); }
@@ -292,7 +308,7 @@ async function boot() {
   scene.add(new THREE.HemisphereLight(0xffffff, 0xc9c5bd, .55)); const sun = new THREE.DirectionalLight(0xfff3e0, 1.15); sun.position.set(-7, 11, 7.5); sun.target.position.set(0, 0, -1); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 30 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 5; scene.add(sun, sun.target);
   setX(false); sync(); $('go').disabled = false; $('go').textContent = 'Walk in'; $('intro').classList.add('ready');
-  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, get focus() { return focus; }, get hov() { return hov; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
+  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
   else requestAnimationFrame(frame);
 }
 boot().catch(e => { console.error(e); $('go').textContent = 'Could not load'; $('err').textContent = String(e.message || e); });

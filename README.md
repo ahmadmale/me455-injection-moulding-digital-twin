@@ -217,7 +217,8 @@ tools/reference_case.json   the stored reference case and expected values
 
 ### Walking the floor
 
-`index.html` puts you on the factory floor in first person. The mouse looks, **W A S D** walks,
+`index.html` puts you on the factory floor in first person. Moving the mouse looks round, the arrow keys
+or **W A S D** walk in all four directions, **Shift** runs,
 **E** or a click uses whatever you are looking at. On a phone the left thumb walks and the right
 thumb looks.
 

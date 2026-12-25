@@ -9,7 +9,7 @@
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/"}}</script>
 </head>
 <body>
-<canvas id="view" aria-label="Factory floor in 3-D"></canvas>
+<canvas id="view" tabindex="0" aria-label="Factory floor in 3-D"></canvas>
 <div id="cross"></div>
 <div id="prompt"><b>E</b><span id="look"></span></div>
 
@@ -23,7 +23,7 @@
   <button id="xBtn">X-ray</button>
   <button id="partsBtn">Look inside</button>
   <a class="btn" href="dashboard.html">Charts and model</a>
-  <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>E</kbd> use <kbd>X</kbd> x-ray <kbd>G</kbd> guard <button id="lookBtn">lock mouse</button></span>
+  <span class="keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>E</kbd> use <kbd>X</kbd> x-ray <kbd>G</kbd> guard <button id="lookBtn">lock mouse</button></span>
 </div>
 <div id="stick"><div id="knob"></div></div>
 <div id="toast" role="status"></div>
@@ -59,7 +59,7 @@
     <p>You are on the factory floor. Walk to the machine, start it at its control panel, and look inside while it runs.</p>
     <button id="go" disabled>Loading the factory</button>
     <div class="track"><div id="load"></div></div><p id="err"></p>
-    <p class="how">Move the mouse to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to walk, <kbd>E</kbd> or click to use what you see. On a phone: left thumb walks, right thumb looks, tap to use.</p>
+    <p class="how">Move the mouse to look, no clicking needed. Walk with the arrow keys or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, hold <kbd>Shift</kbd> to run. Press <kbd>E</kbd> or click to use what you see. If the cursor disappears, <kbd>Esc</kbd> brings it back. On a phone: left thumb walks, right thumb looks, tap to use.</p>
   </div>
 </div>
 <script type="module" src="js/game.js"></script>
