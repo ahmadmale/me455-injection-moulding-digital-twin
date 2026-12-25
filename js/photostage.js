@@ -74,29 +74,48 @@ export function loadPlates(onReady) {
   return imgs;
 }
 
+/* A blurred, darkened copy of the plate, cached per canvas size, so the
+   whole machine can be shown without leaving bands at the edges. */
+let BLUR = { key: '', cv: null };
+function backdrop(img, w, h) {
+  const key = w + 'x' + h + ':' + (img && img.src);
+  if (BLUR.key === key && BLUR.cv) return BLUR.cv;
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(w)); cv.height = Math.max(1, Math.round(h));
+  const g = cv.getContext('2d');
+  if (img && img.naturalWidth) {
+    const sc = Math.max(w / img.naturalWidth, h / img.naturalHeight) * 1.1;
+    const dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
+    g.filter = 'blur(26px) saturate(70%)';
+    g.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    g.filter = 'none';
+  } else { g.fillStyle = '#7f8b9c'; g.fillRect(0, 0, w, h); }
+  g.fillStyle = 'rgba(8,12,20,0.52)'; g.fillRect(0, 0, w, h);
+  BLUR = { key, cv };
+  return cv;
+}
+
 /**
- * Frame the machine, not the photograph: scale the plate so the MACHINE box
- * fills the area the HUD rails leave free, then centre it there. The plate
- * still covers the whole canvas, so the hall runs behind the rails.
+ * Frame the machine, not the photograph, and show ALL of it: the plate is
+ * scaled so the whole MACHINE box fits inside the area the HUD rails leave
+ * free, as large as it will go, and centred there. Whatever the plate does
+ * not cover is filled by the blurred backdrop above.
  */
 function mapper(img, w, h, IN) {
   const iw = img && img.naturalWidth ? img.naturalWidth : 1456;
   const ih = img && img.naturalHeight ? img.naturalHeight : 819;
 
-  const bx = IN.left, by = IN.top * 0.5;
-  const bw = Math.max(80, w - IN.left - IN.right);
-  const bh = Math.max(80, h - IN.top * 0.5 - IN.bottom * 0.45);
+  const pad = 14;
+  const bx = IN.left + pad, by = IN.top + pad;
+  const bw = Math.max(80, w - IN.left - IN.right - 2 * pad);
+  const bh = Math.max(80, h - IN.top - IN.bottom - 2 * pad);
 
   const mw = MACHINE[2] - MACHINE[0], mh = MACHINE[3] - MACHINE[1];
-  /* how wide the whole plate must be for the machine box to fill the area */
-  let dw = Math.max(bw / mw, (bh / mh) * (iw / ih) * (ih / iw));
-  dw = Math.max(bw / mw, bh / mh * (iw / ih));
-  let dh = dw * ih / iw;
-  /* never leave the canvas uncovered */
-  if (dw < w) { dw = w; dh = dw * ih / iw; }
-  if (dh < h) { dh = h; dw = dh * iw / ih; }
+  /* widest plate for which the machine still fits the free box both ways */
+  const dw = Math.min(bw / mw, (bh / mh) * (iw / ih));
+  const dh = dw * ih / iw;
 
-  const cx = bx + bw / 2, cy = by + bh / 2;                    /* where the machine should sit */
+  const cx = bx + bw / 2, cy = by + bh / 2;
   const ox = cx - (MACHINE[0] + mw / 2) * dw;
   const oy = cy - (MACHINE[1] + mh / 2) * dh;
 
@@ -156,10 +175,10 @@ export function drawPhotoStage(cv, res, t, st, imgs, ins, view) {
   g.clearRect(0, 0, w, h);
 
   const base = imgs.idle;
+  g.drawImage(backdrop(base, w, h), 0, 0);
   const P = mapper(base, w, h, IN);
   LASTP = P;
   if (base && base.naturalWidth) P.draw(g, base);
-  else { g.fillStyle = '#cfd8e4'; g.fillRect(0, 0, w, h); }
 
   const b = blend(st.name, st.f);
   const top = imgs[b.plate];
