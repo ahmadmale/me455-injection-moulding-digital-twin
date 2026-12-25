@@ -13,15 +13,14 @@
 <div id="stage">
   <canvas id="mould"></canvas>
 
-  <div class="hud brand">
-    <div class="ttl">Injection Moulding <b>Digital Twin</b></div>
-    <div class="sub">ME455 · Project 2.4 · Group 1 — Ahmed Emad Malek (2326841) · Hasan Mücahit Akdoğan (2518454)</div>
-  </div>
-
   <button class="hud tgl" id="tglCtl" aria-label="Toggle machine settings">⚙ SETTINGS</button>
 
   <!-- ---------------- machine settings ---------------- -->
   <aside class="hud ctl" id="ctl">
+    <div class="brand">
+      <div class="ttl">Injection Moulding <b>Digital Twin</b></div>
+      <div class="sub">ME455 · 2.4 · Group 1 — Malek 2326841 · Akdoğan 2518454</div>
+    </div>
     <div class="grp">
       <h3>Material</h3>
       <select id="mat"></select>
@@ -118,22 +117,22 @@
   <footer class="hud bar">
     <div id="narr" class="narr"></div>
     <div class="phasebar" id="phasebar"></div>
+    <div class="trans">
+      <button id="play" class="on">▶ Play</button>
+      <button id="toFill">Fill</button>
+      <button id="toPack">Packing</button>
+      <button id="toCool">Cooling</button>
+      <button id="toEnd">Eject</button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" step="1">
+      <button id="partsBtn">⌗ Parts</button>
+      <span class="tip" id="hoverTip"></span>
+    </div>
     <div class="tools" id="tools">
-      <button id="partsBtn">⌗ Parts list</button>
-      <button id="resetCam">⟲ Reset view</button>
       <span class="tl">X-ray<input type="range" id="xray" min="0" max="1" step="0.02" value="0"></span>
       <span class="tl">Explode<input type="range" id="expl" min="0" max="1" step="0.02" value="0"></span>
-      <span class="th" id="toolHint"></span>
-      <span class="tip" id="hoverTip"></span>
+      <button id="resetCam">⟲ Reset</button>
       <button id="mode" class="alt">◳ Schematic 3-D</button>
-    </div>
-    <div class="trans">
-      <button id="play" class="on">▶ Play cycle</button>
-      <button id="toFill">Filling</button>
-      <button id="toPack">End of filling</button>
-      <button id="toCool">End of packing</button>
-      <button id="toEnd">End of cooling</button>
-      <input type="range" id="scrub" min="0" max="1000" value="0" step="1">
+      <span class="th" id="toolHint"></span>
     </div>
   </footer>
 

@@ -48,6 +48,10 @@ const HOTSPOTS = [
   ['bed',        [0.366, 0.598, 0.866, 0.752]]
 ];
 
+/* The machine itself inside the plate. The stage frames THIS, not the whole
+   photograph, so the machine fills the screen instead of floating in a hall. */
+const MACHINE = [0.305, 0.275, 0.885, 0.775];
+
 let LASTP = null;      /* the mapping used by the last frame, for picking */
 
 /** Which part of the photographed machine is at this canvas point? */
@@ -70,12 +74,32 @@ export function loadPlates(onReady) {
   return imgs;
 }
 
-/** Cover-fit mapping: normalised plate coords -> canvas pixels. */
-function mapper(img, w, h) {
+/**
+ * Frame the machine, not the photograph: scale the plate so the MACHINE box
+ * fills the area the HUD rails leave free, then centre it there. The plate
+ * still covers the whole canvas, so the hall runs behind the rails.
+ */
+function mapper(img, w, h, IN) {
   const iw = img && img.naturalWidth ? img.naturalWidth : 1456;
   const ih = img && img.naturalHeight ? img.naturalHeight : 819;
-  const sc = Math.max(w / iw, h / ih);
-  const dw = iw * sc, dh = ih * sc, ox = (w - dw) / 2, oy = (h - dh) / 2;
+
+  const bx = IN.left, by = IN.top * 0.5;
+  const bw = Math.max(80, w - IN.left - IN.right);
+  const bh = Math.max(80, h - IN.top * 0.5 - IN.bottom * 0.45);
+
+  const mw = MACHINE[2] - MACHINE[0], mh = MACHINE[3] - MACHINE[1];
+  /* how wide the whole plate must be for the machine box to fill the area */
+  let dw = Math.max(bw / mw, (bh / mh) * (iw / ih) * (ih / iw));
+  dw = Math.max(bw / mw, bh / mh * (iw / ih));
+  let dh = dw * ih / iw;
+  /* never leave the canvas uncovered */
+  if (dw < w) { dw = w; dh = dw * ih / iw; }
+  if (dh < h) { dh = h; dw = dh * iw / ih; }
+
+  const cx = bx + bw / 2, cy = by + bh / 2;                    /* where the machine should sit */
+  const ox = cx - (MACHINE[0] + mw / 2) * dw;
+  const oy = cy - (MACHINE[1] + mh / 2) * dh;
+
   const P = (u, v) => [ox + u * dw, oy + v * dh];
   P.rect = r => { const a = P(r[0], r[1]), b = P(r[2], r[3]); return [a[0], a[1], b[0] - a[0], b[1] - a[1]]; };
   P.draw = (g, im) => g.drawImage(im, ox, oy, dw, dh);
@@ -132,7 +156,7 @@ export function drawPhotoStage(cv, res, t, st, imgs, ins, view) {
   g.clearRect(0, 0, w, h);
 
   const base = imgs.idle;
-  const P = mapper(base, w, h);
+  const P = mapper(base, w, h, IN);
   LASTP = P;
   if (base && base.naturalWidth) P.draw(g, base);
   else { g.fillStyle = '#cfd8e4'; g.fillRect(0, 0, w, h); }
