@@ -20,6 +20,16 @@ function tex(file, rx, ry, aniso = 8) {
   t.anisotropy = aniso;
   return t;
 }
+/* The photographs, mapped straight onto the metal they are photographs of. */
+function photo(file, rx = 1, ry = 1) {
+  const t = TL.load('assets/' + file);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 const TX = {
   floor:  () => tex('floor.jpg', 14, 9),
   wallX:  () => tex('wall.jpg', 9, 2),
@@ -40,13 +50,21 @@ const mat = (color, metalness, roughness, o = {}) =>
   new THREE.MeshStandardMaterial({ color, metalness, roughness, ...o });
 
 const M = {
-  base:    mat(0xb8bec8, 0.55, 0.55, { map: TX.paint(3) }),
+  base:    mat(0xe6eaf0, 0.45, 0.58, { map: TX.paint(3) }),
   steel:   mat(0xb9c2cf, 0.82, 0.30, { map: TX.steel(2) }),
   chrome:  mat(0xdfe6f0, 0.95, 0.11, { map: TX.steel(1) }),
   cover:   mat(0xf0f2f5, 0.22, 0.46, { map: TX.paint(2), color: 0xd8dde3 }),
   yellow:  mat(0xffffff, 0.30, 0.40, { map: TX.yellow(1) }),
-  dark:    mat(0x9aa0ad, 0.58, 0.52, { map: TX.paint(1.5) }),
+  dark:    mat(0xc8ced8, 0.52, 0.54, { map: TX.paint(1.5) }),
   heater:  mat(0x8a5a46, 0.50, 0.60),
+  /* photographic skins */
+  pBarrel: mat(0xffffff, 0.55, 0.42, { map: photo('parts/barrel.jpg', 2, 1) }),
+  pClamp:  mat(0xffffff, 0.45, 0.48, { map: photo('parts/clamp.jpg') }),
+  pCool:   mat(0xffffff, 0.45, 0.45, { map: photo('parts/cooling.jpg') }),
+  pEject:  mat(0xffffff, 0.45, 0.45, { map: photo('parts/ejector.jpg') }),
+  pHopper: mat(0xffffff, 0.70, 0.30, { map: photo('parts/hopper.jpg', 2, 1) }),
+  pBelt:   mat(0xffffff, 0.15, 0.70, { map: photo('parts/conveyor.jpg') }),
+  pBay:    new THREE.MeshBasicMaterial({ map: photo('mould-bay.jpg') }),
   glass:   new THREE.MeshPhysicalMaterial({ color: 0xbfe0f0, metalness: 0, roughness: 0.08,
              transmission: 0.88, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
   belt:    mat(0x2f7d4f, 0.10, 0.80),
@@ -161,7 +179,8 @@ export function buildMachine(scene) {
 
   /* ---- clamping unit (negative x) ---- */
   const platen = (x, m, part) => {
-    const p = add(g, new THREE.Mesh(box(0.30, 1.50, 1.50), m), part);
+    const skin = m === M.steel ? [M.pClamp, M.pClamp, m, m, M.pClamp, M.pClamp] : m;
+    const p = add(g, new THREE.Mesh(box(0.30, 1.50, 1.50), skin), part);
     p.position.set(x, AX, 0);
     return p;
   };
@@ -188,9 +207,10 @@ export function buildMachine(scene) {
   g.add(toggle);
 
   /* ---- the mould, between the platens ---- */
-  const mouldFix = add(g, new THREE.Mesh(box(0.50, 1.05, 1.05), M.steel), 'mould-cav');
+  const faces = (sides, ends) => [sides, sides, sides, sides, ends, ends];
+  const mouldFix = add(g, new THREE.Mesh(box(0.50, 1.05, 1.05), faces(M.pCool, M.steel)), 'mould-cav');
   mouldFix.position.set(-0.95, AX, 0);
-  const mouldMov = add(g, new THREE.Mesh(box(0.50, 1.05, 1.05), M.steel), 'mould-core');
+  const mouldMov = add(g, new THREE.Mesh(box(0.50, 1.05, 1.05), faces(M.pEject, M.steel)), 'mould-core');
   mouldMov.position.set(-1.55, AX, 0);
 
   /* cooling lines along both halves */
@@ -217,6 +237,12 @@ export function buildMachine(scene) {
     pins.push(p);
   }
 
+  /* a photograph of a real open mould, standing inside the clamp area, so
+     looking through the guard shows real tooling behind the modelled parts */
+  const bay = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.46), M.pBay);
+  bay.position.set(-1.7, AX, -0.78);
+  g.add(bay);
+
   /* ---- guard over the clamp ---- */
   const guard = new THREE.Group();
   const pane = add(guard, new THREE.Mesh(box(2.3, 1.5, 0.04), M.glass), 'guard');
@@ -229,7 +255,7 @@ export function buildMachine(scene) {
   g.add(guard);
 
   /* ---- injection unit (positive x) ---- */
-  const barrel = add(g, new THREE.Mesh(cyl(0.19, 2.3, 24), M.steel), 'barrel');
+  const barrel = add(g, new THREE.Mesh(cyl(0.19, 2.3, 32), M.pBarrel), 'barrel');
   barrel.rotation.z = Math.PI / 2; barrel.position.set(1.0, AX, 0);
   for (let i = 0; i < 5; i++) {
     const b = add(g, new THREE.Mesh(cyl(0.225, 0.18, 24), M.heater), 'heater');
@@ -238,7 +264,7 @@ export function buildMachine(scene) {
   const nozzle = add(g, new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.42, 20), M.steel), 'nozzle');
   nozzle.rotation.z = Math.PI / 2; nozzle.position.set(-0.32, AX, 0);
 
-  const hopper = add(g, new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.1, 0.8, 20), M.chrome), 'hopper');
+  const hopper = add(g, new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.1, 0.8, 28), M.pHopper), 'hopper');
   hopper.position.set(2.0, AX + 0.78, 0);
 
   const drive = add(g, new THREE.Mesh(box(0.9, 1.5, 1.2), M.cover), 'drive');
@@ -250,7 +276,8 @@ export function buildMachine(scene) {
   panel.rotation.y = -0.25;
 
   /* ---- take-off conveyor ---- */
-  const belt = add(g, new THREE.Mesh(box(2.6, 0.1, 0.7), M.belt), 'belt');
+  const belt = add(g, new THREE.Mesh(box(2.6, 0.1, 0.7),
+    [M.belt, M.belt, M.pBelt, M.belt, M.belt, M.belt]), 'belt');
   belt.position.set(-4.3, 0.95, 0);
   for (const dx of [-0.9, 0.9]) for (const dz of [-0.3, 0.3]) {
     const leg = add(g, new THREE.Mesh(box(0.07, 0.95, 0.07), M.chrome), 'belt');
