@@ -192,16 +192,37 @@ show 7.9 MPa peak filling pressure, 2.1 t clamp force, 4.48 s cooling and 687 pa
 ## 7. Repository layout
 
 ```
-index.html              dashboard page
+index.html              the shop-floor page: stage + HUD + analysis section
 css/style.css           styling
 js/physics.js           all engineering models (pure functions)
 js/charts.js            dependency-free canvas plotting
-js/animation.js         schematic mould cross-section
-js/app.js               UI wiring, presets, case comparison
+js/photostage.js        photographic stage - plate cross-fading and live overlays
+js/scene3d.js           tiny dependency-free 3-D engine (no WebGL, no libraries)
+js/animation.js         the 3-D machine model built on scene3d.js
+js/app.js               UI wiring, presets, case comparison, stage switching
+assets/stage-*.jpg      the four machine plates (see §9)
+assets/hall.jpg         factory backdrop for the 3-D view
 data/materials.json     power-law, thermal, PvT and mechanical data + sources
 tools/validate.py       recomputes the reference case and checks it
 tools/reference_case.json   the stored reference case and expected values
 ```
+
+### The two stages
+
+The page shows one machine in two interchangeable ways, switched with the **3-D view / Photo view**
+button on the transport bar.
+
+**Photo view (default).** Four photographic plates of the *same* machine in the *same* framing -
+idle, injecting, cooling, ejecting - are cross-faded by the solver as the cycle runs, and the live
+quantities are drawn over the picture: the melt front climbing through the cavity at the computed
+fill fraction, the flow streak along the barrel while melt is being fed, the frozen skin closing in
+from both mould faces during cooling, and the part reaching the conveyor at ejection.
+
+**3-D view.** A complete machine built from primitives - bed, clamping unit with tie bars and
+toggle links, the two mould halves with their cooling channels, the part in the parting plane,
+screw, barrel, heater bands, hopper, guard and take-off conveyor. Drag to orbit, shift + scroll to
+zoom. Here the clamp really does open, the screw really does stroke, and the wall section is
+visible, which the photographs cannot show.
 
 ## 8. Using it for the two-case comparison
 
@@ -215,3 +236,18 @@ comparison table and the overlaid cavity-pressure curves then show both. Useful 
 | Melt temperature 210 → 260 °C | `m(T)` falls exponentially, so pressure and clamp force fall |
 | Holding pressure 10 → 80 MPa | shrinkage falls towards zero, clamp force unchanged |
 | PP versus PS | `n` and `a` differ, so the same geometry needs very different pressure |
+
+---
+
+## 9. Honesty note on the imagery
+
+The four machine plates in `assets/stage-*.jpg` and the hall backdrop in `assets/hall.jpg` are
+**AI-generated illustrations** (Google Gemini). They are scenery. No dimension, temperature,
+pressure or time is measured from them, and nothing in the model depends on them: delete the
+`assets/` folder and every number the page reports is unchanged. The machine in the 3-D view is
+schematic too - a generic toggle-clamp machine, not to scale.
+
+What *is* real is everything the page calculates. Each quantity is marked **calculated** in the
+interface, the equations behind it are printed in the "Model, assumptions and limitations" panel,
+and `tools/validate.py` checks the JavaScript solver against an independent Python implementation
+of the same equations on a stored reference case.

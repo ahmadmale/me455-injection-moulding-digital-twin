@@ -1,11 +1,16 @@
 /* app.js - UI wiring for the ME455 injection-moulding digital twin. */
 import * as P from './physics.js';
 import { plot, gauge, fit } from './charts.js';
-import { drawMould } from './animation.js';
+import { drawMould, makeCamera, attachOrbit, narration, stage } from './animation.js';
+import { loadPlates, drawPhotoStage } from './photostage.js';
 
 const $ = id => document.getElementById(id);
 const C = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-let DB, MAT, caseA = null, caseB = null, playing = true, tNow = 0, lastFrame = 0;
+let DB, MAT, caseA = null, caseB = null, playing = true, tNow = 0, lastFrame = 0, lastSlow = 0;
+const BG = new Image(); BG.src = 'assets/hall.jpg';
+let MODE = 'photo';                     // 'photo' = the machine plates, '3d' = the built model
+const PLATES = loadPlates(() => render());
+const CAM = makeCamera();
 
 const PRESETS = {
   'Thin-wall lid (PP)':      { mat:'PP',   cav:'disc',  R:60, h:1.2, Tm:245, Tw:30, tf:0.6, ph:45, tp:3,  ncav:4, ton:150 },
@@ -45,6 +50,15 @@ async function init() {
   $('saveB').onclick = () => { caseB = snapshot(); render(); };
   $('clearAB').onclick = () => { caseA = caseB = null; render(); };
 
+  $('tglCtl').onclick = () => $('ctl').classList.toggle('open');
+  $('mode').onclick = () => {
+    MODE = MODE === 'photo' ? '3d' : 'photo';
+    $('mode').textContent = MODE === 'photo' ? '◳ 3-D view' : '▣ Photo view';
+    $('mould').style.cursor = MODE === '3d' ? 'grab' : 'default';
+    render();
+  };
+  BG.onload = () => render();
+  attachOrbit($('mould'), CAM, () => { if (MODE === '3d') drawScene(); });
   window.addEventListener('resize', render);
   toggleGeo(); render();
   requestAnimationFrame(loop);
@@ -96,10 +110,44 @@ function loop(ts) {
     const r = solveNow(), T = totalTime(r);
     const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;
     tNow = (tNow + dt * (T / 7)) % T;              // one cycle animates in ~7 s
-    render();
+    drawScene();                                   // the 3-D view, every frame
+    if (ts - lastSlow > 110) { lastSlow = ts; renderSlow(); }   // charts, less often
   }
   lastFrame = ts;
   requestAnimationFrame(loop);
+}
+
+/** Just the machine and the things that must track it frame by frame. */
+function insets() {
+  const vis = el => el && el.offsetParent !== null ? el.getBoundingClientRect() : null;
+  const c = vis($('ctl')), rp = document.querySelector('.hud.read');
+  const rr = rp && rp.offsetParent !== null ? rp.getBoundingClientRect() : null;
+  const bar = document.querySelector('.hud.bar');
+  const bb = bar ? bar.getBoundingClientRect() : null;
+  const stage = $('stage').getBoundingClientRect();
+  return {
+    left:  c  ? c.right - stage.left + 10 : 0,
+    right: rr ? stage.right - rr.left + 10 : 0,
+    top:   54,
+    bottom: bb ? stage.bottom - bb.top + 10 : 0
+  };
+}
+
+function drawScene() {
+  const r = solveNow();
+  if (MODE === 'photo') drawPhotoStage($('mould'), r, tNow, stage(r, tNow), PLATES, insets());
+  else                  drawMould($('mould'), r, tNow, CAM, BG, insets());
+  const [lead, body] = narration(r, tNow);
+  $('narr').innerHTML = `<span class="lead">${lead}</span>${body}`;
+  $('scrub').value = Math.round(1000 * tNow / totalTime(r));
+}
+
+/** Charts and tiles - correct, but they do not need 60 fps. */
+function renderSlow() {
+  const r = solveNow();
+  renderTiles(r);
+  renderPressure(r);
+  renderTemp(r);
 }
 
 /* ------------------------------------------------------------------ */
@@ -121,7 +169,10 @@ function render() {
     no-flow ${r.mat.T_nf} °C · demould ${r.mat.T_eject} °C`;
 
   renderTiles(r);
-  drawMould($('mould'), r, tNow);
+  if (MODE === 'photo') drawPhotoStage($('mould'), r, tNow, stage(r, tNow), PLATES, insets());
+  else                  drawMould($('mould'), r, tNow, CAM, BG, insets());
+  const [lead, body] = narration(r, tNow);
+  $('narr').innerHTML = `<span class="lead">${lead}</span>${body}`;
   renderPhaseBar(r);
   renderPressure(r);
   renderTemp(r);
