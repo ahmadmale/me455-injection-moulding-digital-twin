@@ -114,6 +114,17 @@ export function quadY(x0, z0, x1, z1, yv, col, a = 1, tag) {
   return { faces: [{ p: [[x0,yv,z0],[x1,yv,z0],[x1,yv,z1],[x0,yv,z1]], col, a, tag, flat: true }] };
 }
 
+/** Shift a built solid - used for the exploded view. */
+export function offset(solid, dx, dy, dz) {
+  return { faces: solid.faces.map(f => ({ ...f,
+    p: f.p.map(q => [q[0] + dx, q[1] + dy, q[2] + dz]) })) };
+}
+
+/** Change a built solid's opacity - used for the x-ray slider. */
+export function fade(solid, k) {
+  return { faces: solid.faces.map(f => ({ ...f, a: Math.max(0, Math.min(1, (f.a ?? 1) * k)) })) };
+}
+
 /* --------------------------------------------------------------- shading */
 function normal(p) {
   const a = [p[1][0]-p[0][0], p[1][1]-p[0][1], p[1][2]-p[0][2]];
@@ -127,7 +138,30 @@ function normal(p) {
  * Paint a list of solids. Faces are sorted far-to-near, so translucent
  * mould halves read like glass and the melt inside stays visible.
  */
-export function render(g, w, h, cam, solids, light = [-0.55, 0.78, 0.45]) {
+let PICK = [];
+
+/** Which part is under the cursor? Walks nearest-first through the last frame. */
+export function pick(x, y) {
+  for (let i = PICK.length - 1; i >= 0; i--) {
+    const f = PICK[i];
+    if (f.a < 0.10 || !f.tag) continue;
+    if (inside(f.s, x, y)) return f.tag;
+  }
+  return null;
+}
+function inside(p, x, y) {
+  let hit = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const xi = p[i][0], yi = p[i][1], xj = p[j][0], yj = p[j][1];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi)) hit = !hit;
+  }
+  return hit;
+}
+
+export function render(g, w, h, cam, solids, opts = {}) {
+  const light = opts.light || [-0.55, 0.78, 0.45];
+  const hl = opts.highlight || null;
+  const sel = opts.selected || null;
   const L = (() => { const l = Math.hypot(...light); return light.map(v => v / l); })();
   const all = [];
   for (const s of solids) {
@@ -139,9 +173,12 @@ export function render(g, w, h, cam, solids, light = [-0.55, 0.78, 0.45]) {
     }
   }
   all.sort((p, q) => q.d - p.d);
+  PICK = [];
 
   for (const { f } of all) {
     const scr = f.p.map(p => project(cam, p, w, h));
+    PICK.push({ tag: f.tag, s: scr, a: f.a ?? 1 });
+    const lit = (hl && f.tag === hl) || (sel && f.tag === sel);
     const n = normal(f.p);
     const lam = Math.max(0, n[0]*L[0] + n[1]*L[1] + n[2]*L[2]);
     const amb = 0.44 + 0.26 * (n[1] * 0.5 + 0.5);
@@ -149,16 +186,18 @@ export function render(g, w, h, cam, solids, light = [-0.55, 0.78, 0.45]) {
     const k = Math.min(1.62, amb + 0.78 * lam + rim);
     const spec = Math.pow(lam, 18) * (f.glow ? 0 : 0.62);
     const c = f.col;
-    const kk = f.glow ? 1.0 : (f.flat ? 1.0 : k);
-    const r = Math.min(255, c[0] * kk + 255 * spec + (f.glow ? 40 : 0));
-    const gg = Math.min(255, c[1] * kk + 255 * spec + (f.glow ? 24 : 0));
-    const b = Math.min(255, c[2] * kk + 255 * spec);
+    const kk = f.glow ? 1.0 : (f.flat ? 1.0 : k) * (lit ? 1.22 : 1);
+    const tint = lit ? (sel && f.tag === sel ? [255, 176, 32] : [120, 220, 240]) : null;
+    const cc = tint ? [c[0] * 0.45 + tint[0] * 0.55, c[1] * 0.45 + tint[1] * 0.55, c[2] * 0.45 + tint[2] * 0.55] : c;
+    const r = Math.min(255, cc[0] * kk + 255 * spec + (f.glow ? 40 : 0));
+    const gg = Math.min(255, cc[1] * kk + 255 * spec + (f.glow ? 24 : 0));
+    const b = Math.min(255, cc[2] * kk + 255 * spec);
 
     g.beginPath();
     g.moveTo(scr[0][0], scr[0][1]);
     for (let i = 1; i < scr.length; i++) g.lineTo(scr[i][0], scr[i][1]);
     g.closePath();
-    g.fillStyle = `rgba(${r|0},${gg|0},${b|0},${f.a})`;
+    g.fillStyle = `rgba(${r|0},${gg|0},${b|0},${lit ? Math.max(f.a, 0.55) : f.a})`;
     g.fill();
     if (f.glow) {
       g.save(); g.globalCompositeOperation = 'lighter';
@@ -166,8 +205,9 @@ export function render(g, w, h, cam, solids, light = [-0.55, 0.78, 0.45]) {
       g.filter = 'blur(6px)'; g.fill(); g.restore();
     }
     if (f.edge !== false) {
-      g.strokeStyle = f.a > 0.5 ? 'rgba(255,255,255,0.13)' : 'rgba(190,210,240,0.26)';
-      g.lineWidth = 0.8;
+      g.strokeStyle = lit ? (sel && f.tag === sel ? 'rgba(255,200,90,0.95)' : 'rgba(150,235,255,0.85)')
+                          : (f.a > 0.5 ? 'rgba(255,255,255,0.13)' : 'rgba(190,210,240,0.26)');
+      g.lineWidth = lit ? 1.6 : 0.8;
       g.stroke();
     }
   }

@@ -1,7 +1,7 @@
 /* app.js - UI wiring for the ME455 injection-moulding digital twin. */
 import * as P from './physics.js';
 import { plot, gauge, fit } from './charts.js';
-import { drawMould, makeCamera, attachOrbit, narration, stage } from './animation.js';
+import { drawMould, makeCamera, attachOrbit, narration, stage, PARTS, PART_BY_ID, hitTest } from './animation.js';
 import { loadPlates, drawPhotoStage } from './photostage.js';
 
 const $ = id => document.getElementById(id);
@@ -9,6 +9,7 @@ const C = n => getComputedStyle(document.documentElement).getPropertyValue(n).tr
 let DB, MAT, caseA = null, caseB = null, playing = true, tNow = 0, lastFrame = 0, lastSlow = 0;
 const BG = new Image(); BG.src = 'assets/hall.jpg';
 let MODE = 'photo';                     // 'photo' = the machine plates, '3d' = the built model
+const VIEW = { xray: 0, explode: 0, hover: null, selected: null };
 const PLATES = loadPlates(() => render());
 const CAM = makeCamera();
 
@@ -51,17 +52,90 @@ async function init() {
   $('clearAB').onclick = () => { caseA = caseB = null; render(); };
 
   $('tglCtl').onclick = () => $('ctl').classList.toggle('open');
-  $('mode').onclick = () => {
-    MODE = MODE === 'photo' ? '3d' : 'photo';
-    $('mode').textContent = MODE === 'photo' ? '◳ 3-D view' : '▣ Photo view';
-    $('mould').style.cursor = MODE === '3d' ? 'grab' : 'default';
-    render();
-  };
+  $('mode').onclick = () => setMode(MODE === 'photo' ? '3d' : 'photo');
+  $('xray').addEventListener('input', () => { VIEW.xray = +$('xray').value; drawScene(); });
+  $('expl').addEventListener('input', () => { VIEW.explode = +$('expl').value; drawScene(); });
+  $('partsBtn').onclick = () => { if (MODE !== '3d') setMode('3d'); select(VIEW.selected || 'mould-cav'); };
+  $('inspClose').onclick = () => select(null);
+  wireInspect($('mould'));
   BG.onload = () => render();
   attachOrbit($('mould'), CAM, () => { if (MODE === '3d') drawScene(); });
   window.addEventListener('resize', render);
   toggleGeo(); render();
   requestAnimationFrame(loop);
+}
+
+function setMode(m) {
+  MODE = m;
+  $('mode').textContent = MODE === 'photo' ? '◳ 3-D view' : '▣ Photo view';
+  $('mould').style.cursor = MODE === '3d' ? 'grab' : 'default';
+  $('tools').hidden = MODE !== '3d';
+  if (MODE !== '3d') { VIEW.hover = null; select(null); }
+  render();
+}
+
+/* ---------------- part inspection ---------------- */
+function wireInspect(cv) {
+  let dx = 0, dy = 0, downAt = null;
+  const at = e => {
+    const r = cv.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  cv.addEventListener('mousemove', e => {
+    if (MODE !== '3d') return;
+    if (downAt) { dx = Math.abs(e.clientX - downAt[0]); dy = Math.abs(e.clientY - downAt[1]); return; }
+    const [x, y] = at(e);
+    const tag = hitTest(x, y);
+    const known = tag && PART_BY_ID[tag] ? tag : null;
+    cv.style.cursor = known ? 'pointer' : 'grab';
+    if (known !== VIEW.hover) { VIEW.hover = known; if (!playing) drawScene(); }
+  });
+  cv.addEventListener('mouseleave', () => {
+    if (VIEW.hover) { VIEW.hover = null; if (!playing) drawScene(); }
+  });
+  cv.addEventListener('mousedown', e => { downAt = [e.clientX, e.clientY]; dx = dy = 0; });
+  window.addEventListener('mouseup', e => {
+    if (!downAt) return;
+    const moved = dx > 4 || dy > 4;
+    downAt = null;
+    if (MODE !== '3d' || moved) return;
+    const [x, y] = at(e);
+    if (x < 0 || y < 0 || x > cv.clientWidth || y > cv.clientHeight) return;
+    const tag = hitTest(x, y);
+    select(tag && PART_BY_ID[tag] ? tag : null);
+  });
+}
+
+function select(id) {
+  VIEW.selected = id;
+  const panel = $('insp');
+  if (!id) { panel.hidden = true; drawScene(); return; }
+  panel.hidden = false;
+  renderInspector(solveNow());
+  drawScene();
+}
+
+function renderInspector(r) {
+  const p = PART_BY_ID[VIEW.selected];
+  if (!p) return;
+  $('inspGroup').textContent = p.group;
+  $('inspTitle').textContent = p.name;
+  $('inspWhat').textContent = p.what;
+  const figs = p.fig(r) || [];
+  $('inspFigs').innerHTML = figs.map(([k, v]) =>
+    `<div class="fg"><span>${k}</span><b>${v}</b></div>`).join('');
+
+  const groups = [];
+  for (const q of PARTS) {
+    let g = groups.find(x => x[0] === q.group);
+    if (!g) { g = [q.group, []]; groups.push(g); }
+    g[1].push(q);
+  }
+  $('inspList').innerHTML = groups.map(([name, items]) =>
+    `<div class="gh">${name}</div>` + items.map(q =>
+      `<button data-id="${q.id}" class="${q.id === p.id ? 'sel' : ''}">${q.name}</button>`).join('')
+  ).join('');
+  $('inspList').onclick = e => { const id = e.target.dataset.id; if (id) select(id); };
 }
 
 function jump(fn) { playing = false; $('play').classList.remove('on'); $('play').textContent = '❚❚ Paused';
@@ -120,7 +194,9 @@ function loop(ts) {
 /** Just the machine and the things that must track it frame by frame. */
 function insets() {
   const vis = el => el && el.offsetParent !== null ? el.getBoundingClientRect() : null;
-  const c = vis($('ctl')), rp = document.querySelector('.hud.read');
+  const c = vis($('ctl'));
+  const ip = $('insp');
+  const rp = (ip && !ip.hidden && ip.offsetParent !== null) ? ip : document.querySelector('.hud.read');
   const rr = rp && rp.offsetParent !== null ? rp.getBoundingClientRect() : null;
   const bar = document.querySelector('.hud.bar');
   const bb = bar ? bar.getBoundingClientRect() : null;
@@ -136,7 +212,7 @@ function insets() {
 function drawScene() {
   const r = solveNow();
   if (MODE === 'photo') drawPhotoStage($('mould'), r, tNow, stage(r, tNow), PLATES, insets());
-  else                  drawMould($('mould'), r, tNow, CAM, BG, insets());
+  else                  drawMould($('mould'), r, tNow, CAM, BG, insets(), VIEW);
   const [lead, body] = narration(r, tNow);
   $('narr').innerHTML = `<span class="lead">${lead}</span>${body}`;
   $('scrub').value = Math.round(1000 * tNow / totalTime(r));
@@ -145,6 +221,7 @@ function drawScene() {
 /** Charts and tiles - correct, but they do not need 60 fps. */
 function renderSlow() {
   const r = solveNow();
+  if (VIEW.selected) renderInspector(r);
   renderTiles(r);
   renderPressure(r);
   renderTemp(r);
@@ -170,7 +247,7 @@ function render() {
 
   renderTiles(r);
   if (MODE === 'photo') drawPhotoStage($('mould'), r, tNow, stage(r, tNow), PLATES, insets());
-  else                  drawMould($('mould'), r, tNow, CAM, BG, insets());
+  else                  drawMould($('mould'), r, tNow, CAM, BG, insets(), VIEW);
   const [lead, body] = narration(r, tNow);
   $('narr').innerHTML = `<span class="lead">${lead}</span>${body}`;
   renderPhaseBar(r);

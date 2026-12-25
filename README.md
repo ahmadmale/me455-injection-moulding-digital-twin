@@ -224,6 +224,23 @@ screw, barrel, heater bands, hopper, guard and take-off conveyor. Drag to orbit,
 zoom. Here the clamp really does open, the screw really does stroke, and the wall section is
 visible, which the photographs cannot show.
 
+### Inspecting the machine
+
+In the 3-D view every part is pickable. Hovering highlights it; clicking opens an inspector that
+gives the part's name, what it is for, and the quantities from the solver that it governs - the tie
+bars report the force per bar and the percentage of machine capacity used, the cooling channels
+report `t_cool` and its share of the cycle, the screw reports `Q` and the wall shear rate, the
+frozen skin reports `s_f`, `h_eff` and the surface residual stress. A grouped list of all 23 parts
+is in the same panel, so nothing has to be hunted for on screen.
+
+Two sliders sit above the transport bar:
+
+- **X-ray** fades the covers, guard, barrel and mould halves so the inside is visible.
+- **Explode** separates every part along its own axis, pulling the camera back as it goes.
+
+Picking is done by walking the painter's-algorithm face list from nearest to farthest and testing
+point-in-polygon, so it needs no extra buffer and stays exact under orbit, x-ray and explode.
+
 ## 8. Using it for the two-case comparison
 
 Set up a case, press **Store as Case A**, change one parameter, press **Store as Case B**. The

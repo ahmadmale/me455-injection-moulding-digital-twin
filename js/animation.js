@@ -34,6 +34,129 @@ const CHROME  = [208, 220, 238];   /* tie bars                             */
 const AMBER   = [255, 150, 60];
 const YELLOW  = [240, 190, 38];
 
+/* How far each part travels in the exploded view, per unit of the slider. */
+const EXPLODE = {
+  'bed':         [0, -70, 0],
+  'platen-end':  [-90, 0, 0],
+  'platen-mov':  [-46, 0, 0],
+  'platen-fix':  [26, 0, 0],
+  'tie':         [0, 0, 120],
+  'toggle':      [0, -80, -110],
+  'mould-cav':   [52, 0, 0],
+  'mould-core':  [-52, 0, 0],
+  'cool':        [0, 110, 0],
+  'melt':        [0, 0, 150],
+  'skin':        [0, 0, 150],
+  'sprue':       [0, 95, 0],
+  'pin':         [-95, 0, 0],
+  'nozzle':      [70, 0, 0],
+  'barrel':      [110, 0, 0],
+  'heater':      [110, 95, 0],
+  'screw':       [110, 0, -130],
+  'cushion':     [78, 0, 0],
+  'hopper':      [110, 110, 0],
+  'drive':       [185, 0, 0],
+  'guard':       [0, 0, 165],
+  'guardframe':  [0, 0, 165],
+  'belt':        [0, 0, 120]
+};
+
+/* What the x-ray slider makes see-through. */
+const COVERS = new Set(['guard', 'guardframe', 'drive', 'barrel', 'mould-cav', 'mould-core',
+                        'platen-fix', 'platen-mov', 'bed']);
+
+/**
+ * Every part the machine is built from, with what it is for and the
+ * quantity from the solver that it governs. This is what the inspector reads.
+ */
+export const PARTS = [
+  { id: 'hopper', name: 'Hopper', group: 'Injection unit',
+    what: 'Holds the dried granulate and feeds it by gravity into the first flight of the screw.',
+    fig: r => [['Shot volume', (r.V_shot * 1e6).toFixed(1) + ' cm³']] },
+  { id: 'barrel', name: 'Injection barrel', group: 'Injection unit',
+    what: 'The heated cylinder the screw turns inside. Granulate is melted here by the heater bands and, mostly, by shear from the screw itself.',
+    fig: r => [['Melt temperature', r.T_melt + ' °C'], ['Melt viscosity', r.eta.toFixed(0) + ' Pa·s']] },
+  { id: 'heater', name: 'Heater bands', group: 'Injection unit',
+    what: 'Resistance bands clamped round the barrel in zones. They set the melt temperature, which is what the consistency index m(T) = m₀·exp(−a(T−T₀)) responds to.',
+    fig: r => [['T_melt', r.T_melt + ' °C'], ['m(T)', r.m.toExponential(2) + ' Pa·sⁿ']] },
+  { id: 'screw', name: 'Reciprocating screw', group: 'Injection unit',
+    what: 'Turns to plasticise and meter the shot, then stops turning and strokes forward as a ram to inject it. Its forward speed is what sets the volumetric flow rate Q.',
+    fig: r => [['Flow rate Q', (r.Q * 1e6).toFixed(1) + ' cm³/s'], ['Fill time', r.t_fill.toFixed(2) + ' s'],
+               ['Wall shear rate', r.gammadot_w.toFixed(0) + ' 1/s']] },
+  { id: 'cushion', name: 'Melt cushion', group: 'Injection unit',
+    what: 'The small volume of melt deliberately left in front of the screw at the end of filling, so the screw can still transmit holding pressure instead of bottoming out.',
+    fig: r => [['Holding pressure', (r.p_hold / 1e6).toFixed(0) + ' MPa'], ['Holding time', r.t_pack.toFixed(1) + ' s']] },
+  { id: 'nozzle', name: 'Nozzle', group: 'Injection unit',
+    what: 'Seals against the sprue bush in the fixed platen and carries the melt into the mould. It is pressed up with enough force not to leak at peak pressure.',
+    fig: r => [['Peak pressure', (r.p_gate / 1e6).toFixed(1) + ' MPa']] },
+  { id: 'drive', name: 'Screw drive and hydraulics', group: 'Injection unit',
+    what: 'The motor and cylinder that rotate the screw and drive it forward. Its pressure capacity is the real ceiling on what the machine can fill.',
+    fig: r => [['Peak filling pressure', (r.p_gate / 1e6).toFixed(1) + ' MPa']] },
+
+  { id: 'sprue', name: 'Sprue, runner and gate', group: 'Mould',
+    what: 'The feed path from the nozzle into the cavity. The gate is the smallest section, so it is where shear rate is highest and where the melt freezes first — once it does, packing stops.',
+    fig: r => [['Gate pressure', (r.p_gate / 1e6).toFixed(1) + ' MPa'], ['Shear rate', r.gammadot_w.toFixed(0) + ' 1/s']] },
+  { id: 'mould-cav', name: 'Cavity half (fixed)', group: 'Mould',
+    what: 'The half bolted to the fixed platen, holding the outer shape. It carries the sprue bush and takes the full clamp load across its parting face.',
+    fig: r => [['Projected area', (r.A_proj * 1e4).toFixed(1) + ' cm²'], ['Clamp force', r.F_clamp_t.toFixed(1) + ' t']] },
+  { id: 'mould-core', name: 'Core half (moving)', group: 'Mould',
+    what: 'The half on the moving platen, forming the inside of the part. The part shrinks onto the core as it cools, which is why the ejectors are on this side.',
+    fig: r => [['Linear shrinkage', (r.S_l * 100).toFixed(2) + ' %']] },
+  { id: 'cool', name: 'Cooling channels', group: 'Mould',
+    what: 'Drilled water lines a few millimetres behind the cavity surface. They hold the steel near the mould temperature, and they are the reason cooling time scales with the square of wall thickness.',
+    fig: r => [['Mould temperature', r.T_mould + ' °C'], ['Cooling time', r.t_cool.toFixed(2) + ' s'],
+               ['Share of cycle', (100 * r.t_cool / r.t_cycle).toFixed(0) + ' %']] },
+  { id: 'melt', name: 'The part — molten core', group: 'Mould',
+    what: 'What you are actually making. While the core is above the no-flow temperature it can still be packed; below it, only shrinkage and stress are left.',
+    fig: r => [['Wall thickness', (r.geo.h * 1000).toFixed(2) + ' mm'],
+               ['No-flow temperature', r.mat.T_nf + ' °C'],
+               ['Demould temperature', r.T_eject + ' °C']] },
+  { id: 'skin', name: 'Frozen skin', group: 'Mould',
+    what: 'The solid layer that forms against the cold steel the instant melt touches it. It narrows the channel the rest of the shot has to flow through, which is what the C_f correction accounts for.',
+    fig: r => [['Skin at end of fill', (r.s_f * 1000).toFixed(2) + ' mm'],
+               ['Effective thickness', (r.h_eff * 1000).toFixed(2) + ' mm'],
+               ['Surface stress', (r.residual.surface / 1e6).toFixed(1) + ' MPa']] },
+  { id: 'pin', name: 'Ejector pins', group: 'Mould',
+    what: 'Hardened pins pushed through the core half by the ejector plate to strip the part off. They mark the part — those round witness discs are how you tell an injection moulded part from a blow moulded one.',
+    fig: r => [['Ejection time', r.t_eject.toFixed(1) + ' s']] },
+
+  { id: 'platen-fix', name: 'Fixed platen', group: 'Clamping unit',
+    what: 'Does not move. It carries the cavity half and the locating ring the nozzle seals against, and reacts the whole clamp force.',
+    fig: r => [['Clamp force', r.F_clamp_t.toFixed(1) + ' t'], ['Machine capacity', r.machine.tonnage + ' t']] },
+  { id: 'platen-mov', name: 'Moving platen', group: 'Clamping unit',
+    what: 'Slides along the tie bars carrying the core half, and houses the ejector plate behind it.',
+    fig: r => [['Mould close time', r.t_close.toFixed(1) + ' s']] },
+  { id: 'platen-end', name: 'Clamp end plate', group: 'Clamping unit',
+    what: 'The back plate that anchors the toggle linkage or the clamp cylinder. The tie bars run between it and the fixed platen.',
+    fig: r => [['Clamp force', r.F_clamp_t.toFixed(1) + ' t']] },
+  { id: 'tie', name: 'Tie bars (×4)', group: 'Clamping unit',
+    what: 'Four steel columns held in pure tension while the mould is shut. They carry the entire clamp force, so the machine is rated by what they can take.',
+    fig: r => [['Total clamp force', r.F_clamp_t.toFixed(1) + ' t'],
+               ['Per tie bar', (r.F_clamp_t / 4).toFixed(2) + ' t'],
+               ['Capacity used', (100 * r.F_clamp_t / r.machine.tonnage).toFixed(0) + ' %']] },
+  { id: 'toggle', name: 'Toggle linkage', group: 'Clamping unit',
+    what: 'A knuckle mechanism that multiplies the clamp cylinder force enormously near full extension, then locks on dead centre so no pressure is needed to hold the mould shut.',
+    fig: r => [['Clamp force held', r.F_clamp_t.toFixed(1) + ' t']] },
+  { id: 'guard', name: 'Safety guard', group: 'Machine' ,
+    what: 'Interlocked door over the clamp area. The clamp cannot build force while it is open, and the cycle will not start until it is shut.',
+    fig: r => [['Cycle time', r.t_cycle.toFixed(2) + ' s']] },
+  { id: 'guardframe', name: 'Guard frame', group: 'Machine',
+    what: 'The yellow frame carrying the guard window and its interlock switches.',
+    fig: r => [] },
+  { id: 'bed', name: 'Machine bed', group: 'Machine',
+    what: 'The base casting. It keeps the injection axis and the clamp axis aligned while the frame is being stretched by the clamp force.',
+    fig: r => [['Clamp force', r.F_clamp_t.toFixed(1) + ' t']] },
+  { id: 'belt', name: 'Take-off conveyor', group: 'Machine',
+    what: 'Carries the shots away as they drop. What comes off it per hour is the number the whole model exists to predict.',
+    fig: r => [['Output', r.shotsPerHour.toFixed(0) + ' parts/h'],
+               ['Cavities', r.n_cav], ['Cycle time', r.t_cycle.toFixed(2) + ' s']] }
+];
+
+export const PART_BY_ID = Object.fromEntries(PARTS.map(p => [p.id, p]));
+
+/** Which part is under the cursor, from the last drawn frame. */
+export function hitTest(x, y) { return S.pick(x, y); }
+
 function tempColor(T, Tmin, Tmax) {
   const f = Math.max(0, Math.min(1, (T - Tmin) / Math.max(Tmax - Tmin, 1)));
   const c0 = [60, 116, 196], c1 = [255, 136, 42];
@@ -76,7 +199,8 @@ export function narration(res, t) {
 }
 
 /* ------------------------------------------------------------------ build */
-function buildMachine(res, st, t) {
+function buildMachine(res, st, t, opts) {
+  const O = opts || {};
   const { geo, T_melt, T_mould } = res;
   const disc = geo.type === 'disc';
   const s = [];
@@ -89,9 +213,9 @@ function buildMachine(res, st, t) {
   s.push(S.box(BED.x, BED.y - BED.h / 2 - 7, 0, BED.w - 40, 14, BED.d - 30, [44, 50, 62], 1, 'bed'));
 
   /* ---- clamping unit ---- */
-  s.push(S.box(X_END, -8, 0, PLAT.t, PLAT.h, PLAT.d, COVER, 1, 'platen'));       /* end plate   */
-  s.push(S.box(X_FIX, -8, 0, PLAT.t, PLAT.h, PLAT.d, STEEL, 0.62, 'platen'));    /* fixed platen*/
-  s.push(S.box(xMov,  -8, 0, PLAT.t, PLAT.h, PLAT.d, STEEL_L, 0.62, 'platen'));  /* moving      */
+  s.push(S.box(X_END, -8, 0, PLAT.t, PLAT.h, PLAT.d, COVER, 1, 'platen-end'));       /* end plate   */
+  s.push(S.box(X_FIX, -8, 0, PLAT.t, PLAT.h, PLAT.d, STEEL, 0.62, 'platen-fix'));    /* fixed platen*/
+  s.push(S.box(xMov,  -8, 0, PLAT.t, PLAT.h, PLAT.d, STEEL_L, 0.62, 'platen-mov'));  /* moving      */
 
   for (const dy of [62, -62]) for (const dz of [62, -62])
     s.push(S.tubeX((X_END + X_FIX) / 2, -8 + dy, dz, TIE_R, X_FIX - X_END, 14, CHROME, 1, 'tie'));
@@ -108,8 +232,8 @@ function buildMachine(res, st, t) {
          the cavity is visible, which is what the whole view is for. ---- */
   const xMouldFix = X_FIX - PLAT.t / 2 - MOULD.w / 2;
   const xMouldMov = xMov + PLAT.t / 2 + MOULD.w / 2;
-  s.push(S.box(xMouldFix, -8, 0, MOULD.w, MOULD.h, MOULD.d, [150, 162, 186], 0.30, 'mould'));
-  s.push(S.box(xMouldMov, -8, 0, MOULD.w, MOULD.h, MOULD.d, [138, 150, 176], 0.30, 'mould'));
+  s.push(S.box(xMouldFix, -8, 0, MOULD.w, MOULD.h, MOULD.d, [150, 162, 186], 0.30, 'mould-cav'));
+  s.push(S.box(xMouldMov, -8, 0, MOULD.w, MOULD.h, MOULD.d, [138, 150, 176], 0.30, 'mould-core'));
 
   /* cooling channels - the reason cooling dominates the cycle */
   const chCol = mix([70, 150, 230], [120, 180, 240], 0.3);
@@ -193,9 +317,18 @@ function buildMachine(res, st, t) {
   /* ---- take-off conveyor ---- */
   s.push(S.box(-100, BED.y + 14, 168, 240, 9, 72, [92, 150, 110], 1, 'belt'));
   for (const dx of [-170, -40, 70])
-    s.push(S.box(dx, BED.y + 24, 168, 22, 11, 26, [92, 140, 205], 1, 'parts'));
+    s.push(S.box(dx, BED.y + 24, 168, 22, 11, 26, [92, 140, 205], 1, 'belt'));
 
-  return { solids: s, xPart, Ly, Lz, R, disc, open, xMov, Tnow, drop, hv, frac, push };
+  const e = O.explode || 0, xr = O.xray || 0;
+  const solids = s.map(sol => {
+    const tag = sol.faces[0].tag;
+    let out = sol;
+    const v = EXPLODE[tag];
+    if (e > 0 && v) out = S.offset(out, v[0] * e, v[1] * e, v[2] * e);
+    if (xr > 0 && COVERS.has(tag)) out = S.fade(out, 1 - 0.9 * xr);
+    return out;
+  });
+  return { solids, xPart, Ly, Lz, R, disc, open, xMov, Tnow, drop, hv, frac, push };
 }
 
 /** Rounded translucent plate behind on-canvas text. */
@@ -216,14 +349,17 @@ function chip(g, x, y, w, h) {
 }
 
 /* ------------------------------------------------------------------ draw */
-export function drawMould(cv, res, t, cam, bgImg, ins) {
+export function drawMould(cv, res, t, cam, bgImg, ins, view) {
   const IN = Object.assign({ left: 0, right: 0, top: 54, bottom: 0 }, ins || {});
+  const V = view || {};
   const hCss = Math.max(300, Math.round(cv.parentElement ? cv.parentElement.clientHeight : 420));
   const { g, w, h } = fit(cv, hCss);
   g.clearRect(0, 0, w, h);
 
   const st = stage(res, t);
-  const M  = buildMachine(res, st, t);
+  const M  = buildMachine(res, st, t, V);
+  const e  = V.explode || 0;
+  if (e > 0) cam = { ...cam, dist: cam.dist * (1 + 0.52 * e) };
 
   /* backdrop: the photographed hall, dimmed and parallaxed with the camera */
   if (bgImg && bgImg.complete && bgImg.naturalWidth) {
@@ -242,12 +378,14 @@ export function drawMould(cv, res, t, cam, bgImg, ins) {
   g.fillStyle = vig; g.fillRect(0, 0, w, h);
 
   S.shadow(g, w, h, cam, 10, 0, 330, 120, BED.y - BED.h / 2 - 10);
-  S.render(g, w, h, cam, M.solids);
+  S.render(g, w, h, cam, M.solids, { highlight: V.hover, selected: V.selected });
 
   /* ---------------- callouts ---------------- */
   const labels = [];
   const yTopPart = -8 - M.Ly / 2;
-  if (st.name === 'FILLING') {
+  if (V.selected) {
+    /* the inspector panel is doing the talking - keep the view clean */
+  } else if (st.name === 'FILLING') {
     labels.push(['SCREW STROKE', [120, -8 - M.Ly / 2 - 6 + 26, 0], '--amber']);
     labels.push(['MELT FRONT', [M.xPart, -8 - M.Ly / 2 + M.Ly * M.frac, 0], '--amber']);
   } else if (st.name === 'PACKING') {
