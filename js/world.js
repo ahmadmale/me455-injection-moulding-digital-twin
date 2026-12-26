@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { exterior, interior, pose, rbox, cyl, merge } from './machine.js';
 import { depthMaps, skinMaterial } from './skin.js';
+import { Cut, cutTwin, Faces } from './cut.js';
 
 export const HALL = { x: 11, z0: -30.24, z1: 15.12, h: 8.505 };
 const BAY = 5.04, REP = 15.12;
@@ -179,7 +180,7 @@ export function buildProps(T, scene) {
   const crate = new THREE.MeshStandardMaterial({ map: T.crate, alphaTest: .5, roughness: .55, vertexColors: true, side: THREE.DoubleSide });
   const wood = new THREE.MeshStandardMaterial({ color: 0xb08a5c, roughness: .9 }), cg = crateGeo();
   const pallet = merge([...[-.36, -.18, 0, .18, .36].map(z => rbox(-.6, .6, .122, .144, z - .05, z + .05, 0)), ...[-.52, 0, .52].flatMap(x => [rbox(x - .07, x + .07, .022, .122, -.4, .4, 0)]), rbox(-.6, .6, 0, .022, -.4, -.3, 0), rbox(-.6, .6, 0, .022, .3, .4, 0), rbox(-.6, .6, 0, .022, -.05, .05, 0)]);
-  const blob = (x, z, w, d, o = .75) => { const p = new THREE.PlaneGeometry(w * 1.68, d * 1.68); p.rotateX(-Math.PI / 2); const m = new THREE.Mesh(p, new THREE.MeshBasicMaterial({ map: T.blob, transparent: true, opacity: o, depthWrite: false, toneMapped: false })); m.position.set(x, .006, z); m.renderOrder = 1; g.add(m); };
+  const blob = (x, z, w, d, o = .75) => { const p = new THREE.PlaneGeometry(w * 1.68, d * 1.68); p.rotateX(-Math.PI / 2); const m = new THREE.Mesh(p, new THREE.MeshBasicMaterial({ map: T.blob, transparent: true, opacity: o, depthWrite: false, toneMapped: false })); m.position.set(x, .006, z); m.renderOrder = 1; g.add(m); return m; };
   const put = (geo, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = o.receiveShadow = true; g.add(o); return o; };
   const stack = (x, z, ry, n) => { put(pallet, wood, x, 0, z, ry); blob(x, z, ry ? 1 : 1.4, ry ? 1.4 : 1, .8); const c = Math.cos(ry), s = Math.sin(ry);
     for (let i = 0; i < n; i++) { const a = (i % 4), px = a % 2 ? .305 : -.305, pz = a > 1 ? .205 : -.205; put(cg, crate, x + px * c + pz * s, .144 + Math.floor(i / 4) * .405, z - px * s + pz * c, ry); } };
@@ -203,11 +204,17 @@ export function buildProps(T, scene) {
 export function buildMachines(T, renderer, scene) {
   const ext = exterior(), depth = depthMaps(renderer, Object.values(ext));
   const std = (color, metalness, roughness, o = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...o });
-  const M = { chrome: std(0xe2e6ea, 1, .13), dark: std(0x3b424d, .35, .45), platen: std(0x565d66, .55, .42), cast: std(0x6d747d, .6, .42), link: std(0xa6adb4, .75, .34), tool: std(0xa9adb1, .85, .34), tool2: std(0xbfc3c6, .9, .27),
-    faceCav: std(0xffffff, .35, .32, { map: T.cav }), faceCore: std(0xffffff, .35, .32, { map: T.core }), brass: std(0xc79c4e, .95, .28), steel: std(0x9a9ea3, .9, .35), screw: std(0xc4c8cc, .95, .24),
-    hoseBlue: std(0x1f5fc4, 0, .38), hoseRed: std(0xc02418, 0, .38), belt: std(0x256b45, 0, .75), alu: std(0xc3c7ca, .8, .38), lamp: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-    water: new THREE.MeshBasicMaterial({ color: 0x3fa9ff }), melt: new THREE.MeshBasicMaterial({ color: 0xff8a2a }), part: std(0xf3ecdd, 0, .35),
-    skin: std(0xeaf3ff, 0, .25, { transparent: true, opacity: .3, depthWrite: false }), glass: std(0xdfeef2, 0, .04, { transparent: true, opacity: .1, depthWrite: false, envMapIntensity: 1.6 }) };
+  const C = new Cut(), basic = c => new THREE.MeshBasicMaterial({ color: c });
+  const M = { cut: C, chrome: std(0xe2e6ea, 1, .13), dark: std(0x3b424d, .35, .45), platen: std(0x565d66, .55, .42), cast: std(0x6d747d, .6, .42), link: std(0xa6adb4, .75, .34), tool: std(0xa9adb1, .85, .34), tool2: std(0xbfc3c6, .9, .27), tool2b: std(0xc6cacd, .92, .2), tool2a: std(0xbfc3c6, .9, .27), insert: std(0xd4d8db, .95, .14),
+    faceCav: std(0xffffff, .35, .32, { map: T.cav }), faceCore: std(0xffffff, .35, .32, { map: T.core }), brass: std(0xc79c4e, .95, .28), steel: std(0x9a9ea3, .9, .35), screw: std(0xc4c8cc, .95, .24), pin: std(0xe2e6ea, 1, .13), pinB: std(0xe2e6ea, 1, .13),
+    hoseBlue: std(0x1f5fc4, 0, .38), hoseRed: std(0xc02418, 0, .38), belt: std(0x256b45, 0, .75), alu: std(0xc3c7ca, .8, .38), cAlu: std(0xc3c7ca, .8, .38), cDark: std(0x3b424d, .35, .45), lamp: basic(0xffffff),
+    water: basic(0x3fa9ff), glass: std(0xdfeef2, 0, .04, { transparent: true, opacity: .1, depthWrite: false, envMapIntensity: 1.6 }),
+    melt: basic(0xff8a2a), runny: basic(0xff8a2a), bore: basic(0xff8a2a), throat: basic(0xefe9dc), pellet: std(0xf1ece0, 0, .4), copper: std(0xc4713a, .85, .35), steelB: std(0x8f959b, .85, .4), cast2: std(0x7d848c, .5, .45), red: std(0xb8281e, .1, .4), blue: std(0x2d5c94, .15, .45), oil: std(0x9a6a1c, 0, .15), grey: std(0xc9ccd0, .15, .5), panel: std(0xe6e7e4, .05, .6), blackS: std(0x24272c, .1, .5), led: basic(0x37e08a), pcb: std(0x14663f, .1, .45) };
+  /* how each of them looks where it is cut. A higher level wins where solids overlap */
+  const NO = { never: true }, OPEN = { open: true }, CAPS = { chrome: { cap: 0xdfe3e7 }, dark: { cap: 0x6a7380 }, platen: { cap: 0x8b939c }, cast: { cap: 0x949ba3 }, link: { cap: 0xb9c0c7 }, tool: { cap: 0xb4bbc2 }, tool2: { cap: 0xc9cfd5 }, tool2b: { cap: 0xc4cad1 }, tool2a: { cap: 0xc4cad1, nat: true }, insert: { cap: 0xa9bccd, lvl: 2 },
+    faceCav: OPEN, faceCore: OPEN, brass: { cap: 0xd9b463, lvl: 3 }, steel: { cap: 0xb0a99a, lvl: 1 }, screw: NO, pin: NO, belt: NO, cAlu: NO, cDark: NO, lamp: OPEN, glass: OPEN, pinB: { cap: 0xe6eaee, lvl: 5 },
+    hoseBlue: { cap: 0x4a86e0, mode: 'flat', lvl: 2 }, hoseRed: { cap: 0xe05548, mode: 'flat', lvl: 2 }, alu: { cap: 0xcfd3d6 }, water: { cap: 0x4db4ff, mode: 'flat', lvl: 4 }, pellet: OPEN, melt: { cap: 0xff8a2a, mode: 'flat', lvl: 6 }, runny: { cap: 0xff8a2a, mode: 'flat', lvl: 6 }, bore: { mode: 'bore', lvl: 3 }, throat: { mode: 'bore', lvl: 2 }, copper: { cap: 0xd98a50, lvl: 3 }, steelB: { cap: 0xa9afb5, lvl: 4 }, cast2: { cap: 0x9aa1a8, lvl: 2 }, red: { cap: 0xd4564c, lvl: 2 }, blue: { cap: 0x6f97c4, lvl: 1 }, oil: { cap: 0xb98a35, mode: 'flat', lvl: 2 }, grey: { cap: 0xd5d8db, lvl: 1 }, panel: { cap: 0xe6e7e4, mode: 'flat' }, blackS: { cap: 0x3a3e44, mode: 'flat', lvl: 1 }, led: { cap: 0x37e08a, mode: 'flat' }, pcb: { cap: 0x1f7d50, mode: 'flat' } };
+  const capOf = new Map(Object.entries(CAPS).map(([k, o]) => [M[k], o]));
   const tex = T, all = [];
   const mats = {}; const look = { hopper: { roughness: .3, metalness: .25 }, barrel: { roughness: .35, metalness: .3 }, heater: { roughness: .4, metalness: .25 }, carriage: { roughness: .4, metalness: .15 } };
   for (const z of [0, -8.5, -17]) {
@@ -217,17 +224,30 @@ export function buildMachines(T, renderer, scene) {
       m.castShadow = m.receiveShadow = true; m.userData.part = PART_OF[k]; m.userData.group = k; g.add(m); X[k] = m;
     }
     const R = interior(M); g.add(R.g); scene.add(g); all.push({ g, X, R, z });
-    pose(R, { open: main ? 1 : (z === -17 ? 1 : 0), eject: 0, fill: 1, skin: .1, screwX: 0, turn: 0, n: 2, L: .12, W: .06, h: .002, showPart: !main && z !== -17 });
+    R.setProduct({ type: 'strip', L: .12, W: .06, h: .002 }, 2, 'PP');
+    pose(R, { open: main ? 1 : (z === -17 ? 1 : 0), eject: 0, fill: 1, screwX: 0, turn: 0, showPart: false });
     R.xrayOnly.forEach(m => { m.visible = false; });
   }
-  const me = all[0]; me.M = M;
+  const me = all[0]; me.M = M; me.C = C; me.cutZ = null;
+  /* swap every material for its cuttable twin while the machine is open */
+  const SK = { barrel: { nat: false, cap: 0xa7aeb6, lvl: 2 }, heater: { nat: false, cap: 0xc99a6c, lvl: 1 }, throat: { nat: false, cap: 0x8d959e }, cover: { cap: 0xdad8cf }, motor: { cap: 0xdad8cf }, hopper: { cap: 0xd3d7db }, hmi: { cap: 0xdad8cf, mode: 'flat' } };
+  const twins = new Map(); for (const k of Object.keys(me.X)) capOf.set(me.X[k].material, { nat: true, cap: 0x9aa2ad, ...SK[k] });
+  const twin = m => { const o = capOf.get(m); if (!o || o.never) return m; if (!twins.has(m)) twins.set(m, cutTwin(m, C)); return twins.get(m); };
+  const faces = new Faces(C, me.g), cap = () => { const l = []; me.g.traverse(o => { const k = o.isMesh && !o.userData.inst && o.userData.m0, c = k && capOf.get(k); if (c && !c.never && !c.open) l.push([o, k, c]); }); faces.show(l, [-4, 4, 0, 4.4]); };
+  me.capOf = capOf; me.R.g.traverse(o => { if (o.isMesh) o.userData.m0 = o.material; }); for (const m of Object.values(me.X)) m.userData.m0 = m.material;
+  me.solid = z => { const on = z !== null, was = me.cutZ !== null; me.cutZ = z; C.z(on ? z : 99); if (on) faces.at(z); if (on === was) return;
+    me.g.traverse(o => { if (o.isMesh && o.userData.m0) o.material = on ? twin(o.userData.m0) : o.userData.m0; }); on ? cap() : faces.hide(); inner(); };
+  me.whole = o => o.material && !(o.material.clippingPlanes && o.material.clippingPlanes.length);
+  me.R.g.traverse(o => { if (o.isInstancedMesh) o.userData.m0 = o.material; });
+  me.R.onBuild = list => { list.forEach(o => { o.userData.m0 = o.material; if (me.cutZ !== null) o.material = twin(o.material); if (me.isX) thin(o, true); }); if (me.cutZ !== null) cap(); };
+  const inner = () => { const on = me.isX || me.cutZ !== null; me.R.xrayOnly.forEach(m => { m.visible = on; }); me.R.lines.forEach(m => { m.visible = on; }); };
+  const thin = (o, on) => { if (o.isMesh && ['mould-cav', 'mould-core'].includes(o.userData.part)) {
+    if (!o.userData.thin) { o.userData.thin = o.userData.m0.clone(); Object.assign(o.userData.thin, { transparent: true, opacity: .2, depthWrite: false }); }
+    o.material = on ? o.userData.thin : o.userData.m0; o.renderOrder = on ? 4 : 0; } };
   me.xray = on => {
     for (const k of SEE_THROUGH) { const m = me.X[k].material; m.transparent = on; m.opacity = on ? .13 : 1; m.depthWrite = !on; m.needsUpdate = true; me.X[k].castShadow = !on; me.X[k].renderOrder = on ? 5 : 0; }
-    for (const k of ['tool', 'tool2', 'faceCav', 'faceCore']) { const m = M[k]; if (!me['m_' + k]) me['m_' + k] = m; }
-    me.R.g.traverse(o => { if (o.isMesh && ['mould-cav', 'mould-core'].includes(o.userData.part)) {
-      if (!o.userData.base) { o.userData.base = o.material; o.userData.thin = o.material.clone(); Object.assign(o.userData.thin, { transparent: true, opacity: .2, depthWrite: false }); }
-      o.material = on ? o.userData.thin : o.userData.base; o.renderOrder = on ? 4 : 0; } });
-    me.R.xrayOnly.forEach(m => { m.visible = on; }); me.R.lines.forEach(m => { m.visible = on; }); me.isX = on;
+    if (on && me.cutZ !== null) me.solid(null);
+    me.isX = on; me.R.g.traverse(o => thin(o, on)); inner();
   };
   me.door = f => { me.X.door.position.x = me.R.glass.position.x = -1.58 * f; };
   /* live screen */

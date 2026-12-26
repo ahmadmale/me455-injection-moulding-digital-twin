@@ -195,6 +195,8 @@ show 7.9 MPa peak filling pressure, 2.1 t clamp force, 4.48 s cooling and 687 pa
 index.html              the factory you walk into (first person, Three.js)
 js/game.js              walking, the control panel, guard interlock, inspecting, running the cycle
 js/machine.js           the machine's geometry in metres, and pose(), which moves it
+js/product.js           the moulded lid: a closed solid, its mould layout and what its cut face shows
+js/cut.js               cutting solids open and drawing the cut faces
 js/skin.js              projects the painted elevations back onto that geometry
 js/world.js             the hall, floor reflections, props and the line of machines
 assets/world/           painted surfaces for the hall and the machine (see §9)
@@ -225,15 +227,34 @@ thumb looks.
 - **Run it.** Press START on the machine's own control panel. Its screen plots the calculated
   cavity pressure. The toggle folds, the screw strokes, the parts fill, cool, drop onto the
   conveyor and collect in the crate, all on the solver's times.
+- **Watch a part being made** (V). The front half of the mould is taken away so that you see the
+  lids fill, glow and cool, get pushed off the core and ride out on the conveyor; then the finished
+  part is put in your hand. Filling is shown at 0.4 of its real speed here.
+- **Pick a part up.** Click any part on the conveyor or in the crate. Turn it over, cut it open
+  with the slider, and colour the cut by the temperature through the wall or by the frozen-in
+  stress. Its card gives the size after shrinkage, the weight of the flat wall and a verdict.
+- **Drive it by hand.** In Settings, three levers move the mould, the screw and the ejector pins.
+  The interlocks are real: it will not inject into an open mould or close on the pins. Open too
+  early and the part is reported as taken out too hot.
+- **Cut open** (C) slices the whole machine along its axis. **Machine parts** opens each component
+  in place or takes it out so that it can be turned round. **X-ray** (X) fades the covers instead.
 - **Guard.** Open the yellow door and the interlock stops the machine; it will not start again
   until the door is closed.
-- **Look inside.** Every part has a close-up view with the quantities it governs. **X-ray** (X)
-  fades the covers to show the toggle, screw, melt cushion and cooling lines.
+
+What the settings do to the part: above 180 MPa of filling pressure the melt stops short, at the
+fraction of the flow path that 180 MPa can reach; when the clamp force exceeds the machine's
+capacity the part gets flash. Both limits are solver values. The rim, ribs, lettering and the
+shape of the flash are drawn, not calculated, and so are the insides of the covers.
+
+The temperature on a cut face is the 1-D slab series solution,
+`T(x,t) = T_W + (T_M - T_W) * sum 4/(k*pi) * sin(k*pi*x/h) * exp(-k^2*pi^2*alpha*t/h^2)`, k = 1, 3, 5 ...,
+whose first term, averaged over the wall, is the mean temperature used for the cooling time. During
+filling a small fixed fraction of the filling time is used so that the skin can be seen forming.
 
 How the picture is made: the machine is a 3-D model in metres. It was rendered flat from the
 front, back and both ends, each render was painted photorealistically by Gemini, and `skin.js`
 projects the paintings back onto the same model. The hall's walls, roof and floor were made the
-same way from scale drawings. The moulded parts are drawn 2.5 times real size so that they can be
+same way from scale drawings. The moulded parts are drawn up to 2.5 times real size so that they can be
 seen, and at most four cavities are drawn; the numbers always use the real values.
 
 ### The two stages (dashboard.html)
@@ -255,12 +276,7 @@ visible, which the photographs cannot show.
 
 ### Inspecting the machine
 
-Every part opens with its own photograph. `assets/parts/` holds close-ups of the hopper, barrel
-and heater bands, screw, nozzle, cooling channels, ejector pins, clamping unit with its tie bars
-and toggle linkage, the take-off conveyor, a moulded part and a polished section through the wall
-showing the frozen skin either side of the core. These are AI-generated illustrations like the
-stage plates (§9) - scenery for the part being described, never a source of data.
-
+The part inspector links to the same part in the 3-D factory, where it can be cut open and turned.
 
 In the 3-D view every part is pickable. Hovering highlights it; clicking opens an inspector that
 gives the part's name, what it is for, and the quantities from the solver that it governs - the tie
@@ -294,7 +310,7 @@ comparison table and the overlaid cavity-pressure curves then show both. Useful 
 
 ## 9. Honesty note on the imagery
 
-The surfaces in `assets/world/`, the close-ups in `assets/parts/`, the four machine plates in
+The surfaces in `assets/world/`, the four machine plates in
 `assets/stage-*.jpg` and the hall backdrop in `assets/hall.jpg` are
 **AI-generated illustrations** (Google Gemini). They are scenery. No dimension, temperature,
 pressure or time is measured from them, and nothing in the model depends on them: no

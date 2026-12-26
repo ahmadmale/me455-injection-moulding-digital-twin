@@ -9,12 +9,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { layout, outline, lid, pinSpots, plastic, dress } from './product.js';
 
 export const AX = 1.6;            /* height of the machine axis          */
 export const STROKE = 0.36;       /* mould opening                       */
-export const PART_SCALE = 2.5;    /* moulded part is drawn 2.5x real size */
 
-const X0 = -0.98;                 /* parting line, mould closed          */
+export const X0 = -0.98;                 /* parting line, mould closed          */
 const LINK = 0.80;                /* toggle link length                  */
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -46,6 +46,14 @@ function clean(g) {
 }
 export function merge(list) { return mergeGeometries(list.map(clean), false); }
 
+/* sheet-metal box: the outside, plus an inside facing inwards, so that it is
+   hollow when it is cut open */
+function flip(g) {
+  const q = clean(g); for (const a of Object.values(q.attributes)) { const n = a.itemSize, A = a.array; for (let t = 0; t < a.count; t += 3) for (let k = 0; k < n; k++) { const i = (t + 1) * n + k, j = (t + 2) * n + k, v = A[i]; A[i] = A[j]; A[j] = v; } }
+  const N = q.attributes.normal.array; for (let i = 0; i < N.length; i++) N[i] = -N[i]; return q;
+}
+export const hollow = (x0, x1, y0, y1, z0, z1, r = .012, t = .022) => mergeGeometries([clean(rbox(x0, x1, y0, y1, z0, z1, r)), flip(new THREE.BoxGeometry(x1 - x0 - 2 * t, y1 - y0 - 2 * t, z1 - z0 - 2 * t).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))], false);
+
 /* geometry with the attributes the projected skin needs */
 function skinned(list) {                       /* list of [geometry, colour] */
   const gs = list.map(([g, c]) => {
@@ -71,12 +79,12 @@ export function exterior() {
 
   /* base frame, with the chute the parts fall through */
   put('bed',
-    [rbox(-2.88, -1.57, 0.10, 0.86, -Z, Z), K.dark], [rbox(-1.60, -0.37, 0.50, 0.86, -Z, Z), K.dark],
-    [rbox(-1.60, -0.37, 0.10, 0.16, -Z, Z), K.dark], [rbox(-0.40, 1.26, 0.10, 0.90, -Z, Z), K.dark],
+    [hollow(-2.88, -1.57, 0.10, 0.86, -Z, Z), K.dark], [rbox(-1.60, -0.37, 0.50, 0.86, -Z, Z), K.dark],
+    [rbox(-1.60, -0.37, 0.10, 0.16, -Z, Z), K.dark], [hollow(-0.40, 1.26, 0.10, 0.90, -Z, Z), K.dark],
     [rbox(-3.60, -1.58, 0.86, 1.07, -Z - .02, Z + .02), K.dark], [rbox(-0.40, 1.28, 0.86, 1.07, -Z - .02, Z + .02), K.dark],
     [rbox(-1.60, -0.38, 0.86, 1.07, Z - .12, Z + .02), K.dark], [rbox(-1.60, -0.38, 0.86, 1.07, -Z - .02, -Z + .12), K.dark],
     [rbox(-2.94, 1.26, 0.06, 0.13, -Z - .015, Z + .015), K.black]);
-  put('drive', [rbox(1.27, 3.60, 0.08, 1.05, -Z, Z), K.dark], [rbox(1.24, 3.62, 1.05, 1.085, -Z - .02, Z + .02), K.steel]);
+  put('drive', [hollow(1.27, 3.60, 0.08, 1.05, -Z, Z), K.dark], [rbox(1.24, 3.62, 1.05, 1.085, -Z - .02, Z + .02), K.steel]);
   for (const s of [1, -1]) {
     const f = (a, b, c, d, p, q, r) => rbox(a, b, c, d, Math.min(s * p, s * q), Math.max(s * p, s * q), r);
     for (const [a, b] of [[1.30, 1.90], [1.92, 2.48], [2.50, 3.04], [3.06, 3.57]])
@@ -114,7 +122,7 @@ export function exterior() {
     [rbox(-.50, -.465, 1.76, 1.80, .80, .85, .005), K.black]);
 
   /* operator panel housing; its screen is drawn live in game.js */
-  put('hmi', [rbox(-.19, .21, 1.28, 2.05, .80, .92, .02), K.white], [rbox(-.06, .08, 1.45, 1.75, .70, .81), K.cap],
+  put('hmi', [hollow(-.19, .21, 1.28, 2.05, .80, .92, .02, .008), K.white], [rbox(-.06, .08, 1.45, 1.75, .70, .81), K.cap],
     [rbox(-.165, .185, 1.60, 2.01, .915, .925, .004), K.black], [rbox(-.165, .185, 1.31, 1.565, .915, .927, .004), K.vent]);
 
   /* injection unit */
@@ -125,16 +133,16 @@ export function exterior() {
     [rbox(.15 + i * .225, .21 + i * .225, AX + .13, AX + .19, -.03, .03, .006), K.vent]);
   put('heater', [tube([[.18, 1.78, 0], [.3, 1.83, .06], [.7, 1.83, .06], [1.1, 1.83, .06], [1.28, 1.76, .08]], .014), K.steel]);
   put('throat', [rbox(1.2, 1.64, 1.30, 1.88, -.24, .24, .02), K.cap], [cyl('y', .13, 1.86, 1.95, 1.42, 0), K.steel]);
-  put('hopper', [lathe([[.0, 1.94], [.075, 1.94], [.075, 2.02], [.31, 2.40], [.31, 2.68], [.325, 2.69], [.325, 2.72], [.17, 2.76], [.0, 2.76]], 1.42, 0), K.alu],
+  put('hopper', [lathe([[.0, 1.94], [.075, 1.94], [.075, 2.02], [.31, 2.40], [.31, 2.68], [.325, 2.69], [.325, 2.72], [.17, 2.76], [.0, 2.76], [.0, 2.752], [.165, 2.752], [.302, 2.715], [.302, 2.404], [.067, 2.024], [.06, 1.94], [.0, 1.94]], 1.42, 0), K.alu],
     [lathe([[.0, 2.74], [.06, 2.75], [.15, 2.88], [.15, 3.16], [.12, 3.2], [.0, 3.21]], 1.42, 0), K.alu],
     [rbox(1.365, 1.475, 2.44, 2.64, .285, .318, .01), K.black], [cyl('y', .05, 3.18, 3.3, 1.42, 0, 16), K.steel],
     [tube([[1.5, 3.12, 0], [1.72, 3.2, 0], [1.92, 2.95, -.1], [2.05, 2.4, -.25], [2.2, 1.95, -.3]], .032), K.hose]);
-  put('motor', [rbox(1.62, 2.58, 1.28, 1.94, -.43, .43, .03), K.white], [rbox(1.90, 2.5, 1.50, 1.985, -.445, .445, .025), K.yellow],
-    [rbox(2.56, 3.2, 1.32, 1.90, -.40, .40, .035), K.cap], [rbox(2.05, 2.36, 1.60, 1.64, .43, .452, .004), K.black]);
+  put('motor', [hollow(1.62, 2.58, 1.28, 1.94, -.43, .43, .03, .02), K.white], [rbox(1.90, 2.5, 1.921, 1.985, -.445, .445, .025), K.yellow], [rbox(1.90, 2.5, 1.50, 1.95, .411, .445, .012), K.yellow], [rbox(1.90, 2.5, 1.50, 1.95, -.445, -.411, .012), K.yellow],
+    [hollow(2.56, 3.2, 1.32, 1.90, -.40, .40, .035, .024), K.cap], [rbox(2.05, 2.36, 1.60, 1.64, .43, .452, .004), K.black]);
   for (let i = 0; i < 3; i++) put('motor', [tube([[3.18, 1.45 + i * .08, .2 - i * .1], [3.4, 1.5 + i * .08, .22 - i * .1], [3.52, 1.3, .24 - i * .1], [3.5, 1.06, .25 - i * .1]], .022), K.black]);
 
   /* the picker robot standing on the fixed platen */
-  put('robot', [rbox(-.52, -.2, 2.28, 2.98, -.26, .1, .02), K.white], [rbox(-.56, -.18, 2.98, 3.28, -2.2, .32, .025), K.white],
+  put('robot', [hollow(-.52, -.2, 2.28, 2.98, -.26, .1, .02), K.white], [hollow(-.56, -.18, 2.98, 3.28, -2.2, .32, .025), K.white],
     [rbox(-1.05, -.55, 3.02, 3.22, -1.15, -.9, .02), K.cap], [rbox(-1.12, -.96, 2.42, 3.95, -1.1, -.95, .015), K.alu],
     [rbox(-1.16, -.92, 2.36, 2.44, -1.16, -.89, .01), K.cap], [cyl('y', .03, 2.28, 2.37, -1.1, -1.1, 16), K.black], [cyl('y', .03, 2.28, 2.37, -.98, -.95, 16), K.black],
     [tube([[-.9, 3.9, -1.02], [-.75, 4.1, -1.02], [-.6, 3.95, -1.02], [-.55, 3.3, -1.02]], .035), K.black]);
@@ -179,17 +187,17 @@ export function interior(M) {
   const mz = .37, my = .40;
   const half = (xs, mat, part, parent) => xs.map(([a, b, m, k]) =>
     mesh(rbox(a, b, AX - my * k, AX + my * k, -mz * k, mz * k, .006), m, part, parent));
-  half([[-.655, -.62, M.tool2, 1.06], [-.79, -.655, M.tool, 1], [X0, -.79, M.tool2, 1]], 0, 'mould-cav', g);
+  half([[-.655, -.62, M.tool2, 1.06], [-.79, -.655, M.tool, 1]], 0, 'mould-cav', g);
   half([[-1.36, -1.325, M.tool2, 1.06], [-1.15, -1.10, M.tool, 1], [-1.10, X0, M.tool2, 1]], 0, 'mould-core', mov);
   mesh([rbox(-1.325, -1.15, AX - my, AX + my, -mz, -mz + .09, .004), rbox(-1.325, -1.15, AX - my, AX + my, mz - .09, mz, .004)], M.tool, 'mould-core', mov);
   R.plate = mesh([rbox(-1.315, -1.275, AX - my + .03, AX + my - .03, -.26, .26, .004), rbox(-1.27, -1.235, AX - my + .03, AX + my - .03, -.26, .26, .004)], M.tool2, 'pin', mov);
   /* machined faces at the parting line */
-  const face = (x, dir, mat, part, parent) => {
+  const face = (x, dir, mat, part, parent) => {            /* dir 1: core side */
     const p = new THREE.PlaneGeometry(2 * mz - .02, 2 * my - .02); p.rotateY(dir * Math.PI / 2); p.translate(x + dir * .0015, AX, 0);
     return mesh(p, mat, part, parent);
   };
-  face(X0, -1, M.faceCav, 'mould-cav', g); face(X0, 1, M.faceCore, 'mould-core', mov);
-  mesh([-.33, .33].flatMap(y => [-.3, .3].map(z => cyl('x', .024, -1.12, X0 + .15, AX + y, z, 20))), M.chrome, 'mould-core', mov);
+  face(X0, 1, M.faceCore, 'mould-core', mov);
+  mesh([-.33, .33].flatMap(y => [-.3, .3].map(z => cyl('x', .024, -1.12, X0 + .15, AX + y, z, 20))), M.pin, 'mould-core', mov);
 
   /* cooling circuits: fittings and hoses on the operator side of each half */
   const cool = (x, parent, sgn) => {
@@ -207,8 +215,7 @@ export function interior(M) {
     const m = mesh(cyl('z', .013, -mz + .02, mz, x, AX + y, 14), M.water, 'cool', p); m.visible = false; m.castShadow = false; return m; }));
 
   /* ejector pins, driven by the ejector plate */
-  R.pins = mesh([-.14, 0, .14].flatMap(y => [-.2, -.1, .1, .2].map(z => cyl('x', .0065, -1.27, X0 - .002, AX + y, z, 12))), M.chrome, 'pin', mov);
-  mesh(cyl('x', .03, -1.62, -1.30, AX, 0, 20), M.chrome, 'pin', mov);
+  mesh(cyl('x', .03, -1.62, -1.30, AX, 0, 20), M.pin, 'pin', mov);
 
   /* toggle: two link pairs top and bottom, each side */
   R.links = [];
@@ -224,8 +231,8 @@ export function interior(M) {
   /* sprue, nozzle, screw and the melt in front of it */
   mesh([cyl('x', .075, -.36, .03, AX, 0, 32, .115), cyl('x', .028, -.62, -.36, AX, 0, 24, .07)], M.steel, 'nozzle');
   mesh(cyl('x', .085, -.30, -.18, AX, 0, 32), M.brass, 'nozzle');
-  R.sprue = mesh(cyl('x', .012, X0, -.60, AX, 0, 16, .007), M.melt, 'sprue');
-  R.sprue.castShadow = false;
+  mesh(cyl('x', .017, -.60, .04, AX, 0, 16), M.runny, 'nozzle').castShadow = false;
+  R.bore = mesh(cyl('x', .0875, .02, 1.3, AX, 0, 32), M.bore, 'barrel'); R.bore.castShadow = false;
   const sc = [cyl('x', .052, .16, 1.30, AX, 0, 24), cyl('x', .078, .10, .16, AX, 0, 24), cyl('x', .012, .02, .10, AX, 0, 24, .05)];
   const flight = [], N = 13 * 20;
   { /* helical flight */
@@ -238,16 +245,39 @@ export function interior(M) {
   }
   R.screw = new THREE.Group(); R.screw.position.set(0, AX, 0); g.add(R.screw);
   const scm = mesh([...sc, ...flight], M.screw, 'screw', R.screw); scm.geometry.translate(0, -AX, 0);
-  R.cushion = mesh(cyl('x', .084, 0, 1, AX, 0, 28), M.melt, 'cushion'); R.cushion.castShadow = false;
-  R.xrayOnly = [scm, R.cushion];
+  R.cushion = mesh(cyl('x', .084, 0, 1, AX, 0, 28), M.runny, 'cushion'); R.cushion.castShadow = false;
+  R.xrayOnly = [scm, R.cushion, R.bore, ...insides(M, mesh)];
 
-  /* moulded parts: made at unit size, scaled by pose() */
-  R.parts = []; R.free = [];
-  for (let i = 0; i < 4; i++) {
-    const u = new THREE.BoxGeometry(1, 1, 1);
-    const p = mesh(u, M.part.clone(), 'melt', mov); p.material.color.set(0xffffff); R.parts.push(p);
-    p.userData.skin = mesh(u, M.skin, 'skin', mov); p.userData.skin.castShadow = false;
-  }
+  /* the moulded parts, the pockets they are made in and the feed system;
+     rebuilt whenever the product or the number of cavities changes */
+  R.parts = []; R.made = null; let made = [];
+  for (let i = 0; i < 4; i++) { const p = mesh(new THREE.BufferGeometry(), plastic(M.cut), 'melt', mov); p.visible = false; R.parts.push(p); }
+  R.setProduct = (geo, n, code, flash) => {
+    const p = layout(geo, n); if (R.made === p.key + code + !!flash) return; R.made = p.key + code + !!flash; R.p = p;
+    made.forEach(m => { m.parent.remove(m); m.geometry.dispose(); }); made = []; const add = (...a) => { const m = mesh(...a); made.push(m); return m; };
+    const G = lid(p, flash); if (R.partGeo) R.old = R.partGeo; R.partGeo = G;
+    R.parts.forEach((m, i) => { m.geometry = G; const c = p.at[i]; if (c) { dress(m.material, p, code); m.material.u.uSgn.value = c.dir; } });
+    /* cavity side: real pockets, cut out of the plate and out of the painted face */
+    const flat = (d, w, h, k) => { const s = new THREE.Shape(); s.moveTo(-w, -h); s.lineTo(w, -h); s.lineTo(w, h); s.lineTo(-w, h); s.closePath();
+      for (const c of p.at) { const q = new THREE.Path(); outline(p, d).forEach(([y, z], i) => { const X = k * (z + c.z), Y = y + c.y; i ? q.lineTo(X, Y) : q.moveTo(X, Y); }); q.closePath(); s.holes.push(q); } return s; };
+    const e = new THREE.ExtrudeGeometry(flat(-.0006, mz, my, -1), { depth: p.D + .0006, bevelEnabled: false, curveSegments: 1 }); e.rotateY(Math.PI / 2); e.translate(X0, AX, 0);
+    add(e, M.tool2a, 'mould-cav', g); add(rbox(X0 + p.D + .0006, -.79, AX - my, AX + my, -mz, mz, .004), M.tool2b, 'mould-cav', g);
+    const f = new THREE.ShapeGeometry(flat(-.0006, mz - .01, my - .01, 1)), P = f.attributes.position, U = f.attributes.uv;
+    for (let i = 0; i < P.count; i++) U.setXY(i, .5 + P.getX(i) / (2 * mz - .02), .5 + P.getY(i) / (2 * my - .02));
+    f.rotateY(-Math.PI / 2); f.translate(X0 - .0015, AX, 0); add(f, M.faceCav, 'mould-cav', g);
+    /* core side: raised inserts that form the inside of the lid */
+    const ins = p.at.map(c => { const s = new THREE.Shape(); outline(p, p.T).forEach(([y, z], i) => { i ? s.lineTo(-z, y) : s.moveTo(-z, y); }); const x = new THREE.ExtrudeGeometry(s, { depth: p.D - p.T + .02, bevelEnabled: false }); x.rotateY(Math.PI / 2); x.translate(X0 - .02, AX + c.y, c.z); return x; });
+    add(ins, M.insert, 'mould-core', mov);
+    /* ejector pins, ending flush under the lid */
+    R.pins = add([...p.at.flatMap(c => pinSpots(p).map(([y, z]) => cyl('x', .0065, -1.27, X0 + p.D - p.T - .0002, AX + c.y + y, c.z + z, 12))), cyl('x', .006, -1.27, X0 - .004, AX, 0, 12)], M.pin, 'pin', mov);
+    /* sprue, runner and gates */
+    const feed = [], half = p.n > 2 ? p.at[2].z + .4 * p.W : .4 * p.W, xr = X0 + p.D + .035;
+    if (p.disc) { feed.push(cyl('x', .010, xr, -.60, AX, 0, 16, .007)); if (p.n > 1) { feed.push(cyl('y', .007, AX - p.at[0].y, AX + p.at[0].y, xr, p.n > 2 ? -p.at[2].z : 0, 12)); if (p.n > 2) feed.push(cyl('y', .007, AX - p.at[0].y, AX + p.at[0].y, xr, p.at[2].z, 12), cyl('z', .007, -p.at[2].z, p.at[2].z, xr, AX, 12)); }
+      for (const c of p.at) feed.push(cyl('x', .003, X0 + p.D, xr, AX + c.y, c.z, 12, .007)); }
+    else { feed.push(cyl('x', .012, X0 - .003, -.60, AX, 0, 16, .007), cyl('z', .008, -half, half, X0 + .002, AX, 12)); for (const c of p.at) feed.push(rbox(X0 + .001, X0 + .001 + Math.max(.0012, p.T * .5), Math.min(AX, AX + c.dir * (p.gap + .002)), Math.max(AX, AX + c.dir * (p.gap + .002)), c.z - .4 * p.W, c.z + .4 * p.W, 0)); }
+    R.sprue = add(feed, M.melt, 'sprue', mov); R.sprue.castShadow = false; R.sprue.visible = false;
+    if (R.onBuild) R.onBuild(made);
+  };
 
   /* take-off conveyor under the tool, out through the chute */
   const cv = new THREE.Group(); g.add(cv); R.conv = cv;
@@ -259,8 +289,8 @@ export function interior(M) {
   const LL = Math.hypot(L1 - L0, by(L1) - by(L0)) / 2;
   mesh([slope(rbox(X0 - .36, X0 - .315, -.05, .075, -LL, LL, .006)), slope(rbox(X0 + .315, X0 + .36, -.05, .075, -LL, LL, .006)),
     slope(rbox(X0 - .3, X0 + .3, -.03, .025, -LL, LL, .02)), rbox(X0 - .355, X0 - .315, .02, by(1.5), 1.45, 1.5, .004), rbox(X0 + .315, X0 + .355, .02, by(1.5), 1.45, 1.5, .004),
-    rbox(X0 - .34, X0 + .34, .18, .22, 1.455, 1.495, .004), rbox(X0 - .4, X0 - .27, 0, .02, 1.4, 1.55, .004), rbox(X0 + .27, X0 + .4, 0, .02, 1.4, 1.55, .004)], M.alu, 'belt', cv);
-  mesh([cyl('x', .045, X0 - .31, X0 + .31, by(L1), L1, 24), rbox(X0 + .36, X0 + .52, by(1.6) - .07, by(1.6) + .07, 1.5, 1.72, .02)], M.dark, 'belt', cv);
+    rbox(X0 - .34, X0 + .34, .18, .22, 1.455, 1.495, .004), rbox(X0 - .4, X0 - .27, 0, .02, 1.4, 1.55, .004), rbox(X0 + .27, X0 + .4, 0, .02, 1.4, 1.55, .004)], M.cAlu, 'belt', cv);
+  mesh([cyl('x', .045, X0 - .31, X0 + .31, by(L1), L1, 24), rbox(X0 + .36, X0 + .52, by(1.6) - .07, by(1.6) + .07, 1.5, 1.72, .02)], M.cDark, 'belt', cv);
   R.beltY = z => by(z) + .037; R.beltEnd = L1;
 
   /* guard glass, front pane rides with the door */
@@ -274,7 +304,7 @@ export function interior(M) {
 }
 
 /* Put every moving part where the solver says it is. s has:
-   open 0..1, eject 0..1, fill 0..1, skin 0..0.5, screwX, turn, hot[r,g,b], glow */
+   open 0..1, eject 0..1, fill 0..1, screwX, turn, showPart */
 export function pose(R, s) {
   const dx = -STROKE * s.open;
   R.mov.position.x = dx;
@@ -293,14 +323,50 @@ export function pose(R, s) {
   R.screw.position.x = s.screwX; R.screw.rotation.x = s.turn;
   R.cushion.position.x = .03; R.cushion.scale.x = Math.max(.001, s.screwX + .06);
 
-  const n = Math.min(4, Math.max(1, s.n)), k = PART_SCALE;
-  const H = Math.min(.62, s.L * k), W = Math.min(n > 2 ? .15 : .3, s.W * k), T = Math.max(.003, s.h * k);
-  R.parts.forEach((p, i) => {
-    const on = i < n && s.showPart; p.visible = p.userData.skin.visible = on; if (!on) return;
-    const z = n === 1 ? 0 : (i - (n - 1) / 2) * (n > 2 ? .17 : .31);
-    const len = Math.max(.02, s.fill) * H, y = AX - H / 2 + len / 2;
-    p.position.set(X0 + T / 2 + .002 + e, y, z); p.scale.set(T * (1 - 2 * s.skin) + .0005, len, W);
-    p.userData.skin.position.copy(p.position); p.userData.skin.scale.set(T, len + .0015, W + .0015);
-    p.userData.H = H; p.userData.W = W; p.userData.T = T;
+  const p = R.p, disc = p.disc;
+  R.parts.forEach((m, i) => {
+    const c = p.at[i], on = !!c && s.showPart; m.visible = on; if (!on) return;
+    m.position.set(X0 + e + .0004, AX + c.y, c.z); const u = m.material.u;
+    u.uFill.value = s.fill >= 1 ? 9 : Math.max(.001, disc ? Math.sqrt(s.fill) : s.fill);
   });
+  R.sprue.position.x = 0;
+}
+
+/* what is behind the covers. Only drawn when a cover is off, cut or see-through */
+function insides(M, mesh) {
+  const out = [], add = (g, m, part) => { const q = mesh(g, m, part); q.visible = false; out.push(q); return q; };
+  const N = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  /* hopper: granulate */
+  const G = new THREE.CylinderGeometry(.0075, .0075, .014, 7), I = new THREE.InstancedMesh(G, M.pellet, 2600), o = new THREE.Object3D(); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2600; i++) { let x, y, z, r; do { y = 1.95 + rnd() * .62; r = y < 2.03 ? .052 : Math.min(.29, .052 + (y - 2.03) * .635); x = (rnd() * 2 - 1) * r; z = -Math.pow(rnd(), 2.2) * r; } while (x * x + z * z > r * r || y > 2.52 + .05 * Math.cos(x * 9)); if (i % 6 === 0) z = -z; o.position.set(1.42 + x, y, z); o.rotation.set(rnd() * 6, rnd() * 6, rnd() * 6); o.updateMatrix(); I.setMatrixAt(i, o.matrix); }
+  I.userData.part = 'hopper'; I.userData.inst = true; I.visible = false; mesh(new THREE.BufferGeometry(), M.dark, 'x').parent.add(I); out.push(I);
+  add(cyl('y', .056, 1.68, 1.96, 1.42, 0, 20), M.throat, 'hopper');
+  /* drive: gearbox, electric motor and the two injection cylinders */
+  const gear = (x, y, z, r, n, w) => [cyl('x', r, x, x + w, y, z, 40), ...N(n, i => { const a = i / n * 2 * Math.PI; const b = new THREE.BoxGeometry(w, .018, .016); b.translate(0, r + .006, 0); b.rotateX(a); b.translate(x + w / 2, y, z); return b; })];
+  add([...gear(1.76, AX, 0, .19, 36, .07), ...gear(1.76, AX, -.27, .07, 14, .07), cyl('x', .05, 1.3, 2.05, AX, 0, 24), cyl('x', .028, 1.66, 2.75, AX, -.27, 20)], M.pin, 'drive');
+  add([rbox(1.90, 1.94, 1.31, 1.90, -.40, .02, .006), cyl('x', .085, 1.94, 1.99, AX, 0, 30), cyl('x', .07, 1.94, 2.02, AX, -.27, 30)], M.cast2, 'drive');
+  add(cyl('x', .215, 2.62, 3.12, AX, -.05, 40), M.cast2, 'drive');
+  add(cyl('x', .19, 2.66, 3.08, AX, -.05, 36), M.copper, 'drive'); add(cyl('x', .115, 2.64, 3.10, AX, -.05, 36), M.steelB, 'drive'); add(cyl('x', .03, 2.0, 3.17, AX, -.05, 20), M.pinB, 'drive');
+  add([cyl('x', .06, 2.05, 2.55, 1.40, -.30, 24), cyl('x', .06, 2.05, 2.55, 1.80, -.30, 24)], M.red, 'drive');
+  /* cabinet: oil tank, pump set, drives and wiring */
+  add([rbox(1.36, 2.32, .13, .52, -.62, -.02, .03)], M.blue, 'cabinet'); add(rbox(1.38, 2.30, .15, .42, -.60, -.0205, .01), M.oil, 'cabinet');
+  add([cyl('x', .13, 1.62, 2.06, .68, -.34, 32), ...N(16, i => { const a = i / 16 * 2 * Math.PI; const b = new THREE.BoxGeometry(.38, .02, .008); b.translate(0, .137, 0); b.rotateX(a); b.translate(1.84, .68, -.34); return b; }), rbox(1.70, 1.98, .52, .56, -.46, -.22, .004), rbox(1.76, 1.92, .80, .87, -.42, -.26, .01)], M.grey, 'cabinet');
+  add([cyl('x', .085, 2.06, 2.12, .68, -.34, 24), rbox(2.12, 2.26, .58, .78, -.43, -.25, .015), cyl('y', .03, .5, .6, 2.19, -.34, 14)], M.cast2, 'cabinet');
+  add([tube([[2.19, .76, -.34], [2.19, .92, -.3], [1.9, .97, -.2], [1.5, .97, -.2], [1.42, 1.03, -.2]], .018), tube([[2.24, .68, -.3], [2.36, .7, -.2], [2.36, .4, -.15], [2.25, .3, -.12]], .02)], M.chrome, 'cabinet');
+  add(rbox(2.48, 3.54, .16, .98, -.66, -.64, .002), M.panel, 'cabinet');
+  add([...N(4, i => rbox(2.54 + i * .17, 2.68 + i * .17, .62, .94, -.64, -.44, .008)), rbox(3.24, 3.48, .62, .94, -.64, -.42, .008)], M.grey, 'cabinet');
+  add([...N(12, i => rbox(2.55 + i * .072, 2.61 + i * .072, .40, .50, -.64, -.55, .003)), ...[.56, .34, .2].map(y => rbox(2.52, 3.50, y - .02, y + .02, -.64, -.59, .002))], M.blackS, 'cabinet');
+  add(N(4, i => rbox(2.565 + i * .17, 2.655 + i * .17, .84, .90, -.442, -.436, 0)), M.led, 'cabinet');
+  add(N(9, i => tube([[2.6 + i * .1, .62, -.5], [2.6 + i * .1, .55, -.46], [2.62 + i * .09, .46, -.5], [2.62 + i * .09, .42, -.54]], .006, 14)), M.hoseRed, 'cabinet');
+  add(N(8, i => tube([[2.65 + i * .1, .4, -.54], [2.65 + i * .1, .3, -.48], [2.7 + i * .06, .24, -.5], [2.9, .2, -.5]], .006, 14)), M.hoseBlue, 'cabinet');
+  /* panel electronics */
+  add(rbox(-.165, .185, 1.31, 2.02, .822, .826, 0), M.pcb, 'hmi');
+  add([...N(3, i => rbox(-.12 + i * .1, -.06 + i * .1, 1.72, 1.78, .826, .836, .002)), rbox(-.13, .02, 1.85, 1.97, .826, .842, .002), rbox(.06, .15, 1.86, 1.95, .826, .85, .002), ...N(10, i => rbox(-.14 + i * .03, -.122 + i * .03, 1.38, 1.44, .826, .84, 0))], M.blackS, 'hmi');
+  add(N(8, i => cyl('z', .009, .826, .852, -.12 + i * .036, 1.62, 12)), M.chrome, 'hmi');
+  /* bed: water manifold and return lines */
+  add([rbox(-2.7, -1.75, .56, .64, -.5, -.4, .01), rbox(-.25, 1.1, .56, .64, -.5, -.4, .01)], M.hoseBlue, 'bed'); add([rbox(-2.7, -1.75, .40, .48, -.5, -.4, .01), rbox(-.25, 1.1, .40, .48, -.5, -.4, .01)], M.hoseRed, 'bed');
+  add([...N(6, i => cyl('y', .016, .36, .72, -2.6 + i * .15, -.45, 12)), ...N(8, i => cyl('y', .016, .36, .72, -.15 + i * .16, -.45, 12))], M.brass, 'bed');
+  /* robot: belt drive along the beam */
+  add([rbox(-.40, -.34, 3.06, 3.10, -2.1, .2, 0), rbox(-.40, -.34, 3.17, 3.21, -2.1, .2, 0)], M.blackS, 'robot'); add([cyl('x', .06, -.42, -.32, 3.135, -2.08, 24), cyl('x', .06, -.42, -.32, 3.135, .2, 24), rbox(-.46, -.26, 2.45, 2.8, -.2, 0, .02)], M.grey, 'robot');
+  return out;
 }

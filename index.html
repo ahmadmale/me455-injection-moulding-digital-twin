@@ -20,10 +20,13 @@
   <button id="runBtn" class="on">Start machine</button>
   <button id="panelBtn">Settings</button>
   <button id="doorBtn">Open guard</button>
+  <button id="watchBtn">Watch a part being made</button>
+  <button id="lastBtn">Check the last part</button>
+  <button id="cutBtn">Cut open</button>
   <button id="xBtn">X-ray</button>
-  <button id="partsBtn">Look inside</button>
+  <button id="partsBtn">Machine parts</button>
   <a class="btn" href="dashboard.html">Charts and model</a>
-  <span class="keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>E</kbd> use <kbd>X</kbd> x-ray <kbd>G</kbd> guard <button id="lookBtn">lock mouse</button></span>
+  <span class="keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>E</kbd> use <kbd>C</kbd> cut open <button id="lookBtn">lock mouse</button></span>
 </div>
 <div id="stick"><div id="knob"></div></div>
 <div id="toast" role="status"></div>
@@ -31,24 +34,48 @@
 <aside id="card">
   <button id="cClose" aria-label="Close">Close</button>
   <div class="cg" id="cGroup"></div><h2 id="cName"></h2>
-  <p id="cWhat"></p><div id="cFigs"></div>
-  <img id="cPhoto" alt="">
-  <div class="nav"><button id="cPrev">Previous part</button><button id="cNext">Next part</button></div>
-  <div class="tip">Drag to look round it, scroll to go closer.</div>
+  <div id="cVerdict" hidden></div><p id="cWhat"></p>
+  <div class="openit"><div class="nav"><button id="cOpen" class="on">Open it</button><button id="cTake">Take it out and turn it</button></div>
+    <label for="cCut">How far it is cut open</label><input type="range" id="cCut" min="0" max="100" value="0">
+    <div class="seg" id="cModes" hidden><button id="mTemp">Temperature</button><button id="mStress">Stress</button><button id="mPlain">Plain</button></div>
+    <div class="scale" id="cHeat" hidden><i class="heat"></i><span><b id="hT0"></b><em>temperature inside the wall</em><b id="hT1"></b></span></div>
+    <div class="scale" id="cStressL" hidden><i class="stress"></i><span><b>squeezed</b><em>stress frozen in the wall</em><b>stretched</b></span></div></div>
+  <div id="cFigs"></div>
+  <div class="nav" id="cStep"><button id="cPrev">Previous part</button><button id="cNext">Next part</button></div>
+  <div class="tip" id="cTip"></div>
 </aside>
 
 <aside id="panel">
   <div class="ph">Machine settings<button id="panelClose" aria-label="Close settings">Close</button></div>
+  <div class="seg"><button id="mAuto" class="on">Automatic</button><button id="mMan">Drive it by hand</button></div>
   <button id="pStart" class="big">Start machine</button>
+  <div id="byHand" hidden>
+    <div id="mHint"></div>
+    <label for="lvMould">Mould <span class="ends">open, closed</span></label><input type="range" id="lvMould" min="0" max="100" value="0">
+    <label for="lvScrew">Screw <span class="ends">back, forward</span></label><input type="range" id="lvScrew" min="0" max="100" value="0">
+    <label for="lvPin">Ejector pins <span class="ends">in, out</span></label><input type="range" id="lvPin" min="0" max="100" value="0">
+  </div>
+  <h3>What you make</h3>
+  <label for="prod">Product</label><select id="prod"><option value="strip">Rectangular lid, gated along one edge</option><option value="disc">Round lid, gated in the centre</option></select>
+  <label>Colour</label><div id="swatch"><button class="sel" data-c="#d3261c" style="background:#d3261c" aria-label="Red"></button><button data-c="#1457c8" style="background:#1457c8" aria-label="Blue"></button><button data-c="#12813f" style="background:#12813f" aria-label="Green"></button><button data-c="#f2b20a" style="background:#f2b20a" aria-label="Yellow"></button><button data-c="#efeade" style="background:#efeade" aria-label="Natural"></button><button data-c="#26282c" style="background:#26282c" aria-label="Black"></button></div>
   <label for="mat">Material</label><select id="mat"></select>
-  <div class="row"><div><label for="L">Flow length (mm)</label><input type="number" id="L" value="120" min="20" max="400" step="5"></div><div><label for="W">Width (mm)</label><input type="number" id="W" value="60" min="10" max="300" step="5"></div></div>
+  <div class="row" id="dStrip"><div><label for="L">Flow length (mm)</label><input type="number" id="L" value="120" min="20" max="400" step="5"></div><div><label for="W">Width (mm)</label><input type="number" id="W" value="60" min="10" max="300" step="5"></div></div>
+  <div id="dDisc" hidden><label for="Rd">Radius (mm)</label><input type="number" id="Rd" value="60" min="15" max="200" step="5"></div>
   <label for="h">Wall thickness <span class="v" id="hV"></span></label><input type="range" id="h" min="0.5" max="6" step="0.1" value="2">
-  <label for="Tm">Melt temperature <span class="v" id="TmV"></span></label><input type="range" id="Tm" min="150" max="300" value="230">
-  <label for="Tw">Mould temperature <span class="v" id="TwV"></span></label><input type="range" id="Tw" min="10" max="110" value="30">
+  <label for="ncav">Cavities (up to 4 are shown)</label><input type="number" id="ncav" value="2" min="1" max="16">
+  <h3>Temperatures</h3>
+  <label for="Tm">Melt <span class="v" id="TmV"></span></label><input type="range" id="Tm" min="150" max="300" value="230">
+  <label for="Tw">Mould <span class="v" id="TwV"></span></label><input type="range" id="Tw" min="10" max="110" value="30">
+  <label for="Te">Take the part out at <span class="v" id="TeV"></span></label><input type="range" id="Te" min="40" max="160" value="90">
+  <h3>Pressure and time</h3>
   <label for="tf">Filling time <span class="v" id="tfV"></span></label><input type="range" id="tf" min="0.1" max="5" step="0.05" value="1">
   <label for="ph">Holding pressure <span class="v" id="phV"></span></label><input type="range" id="ph" min="0" max="120" value="35">
   <label for="tp">Holding time <span class="v" id="tpV"></span></label><input type="range" id="tp" min="0" max="15" step="0.5" value="3">
-  <div class="row"><div><label for="ncav">Cavities</label><input type="number" id="ncav" value="2" min="1" max="16"></div><div><label for="ton">Capacity <span class="v" id="tonV"></span></label><input type="range" id="ton" min="25" max="800" step="5" value="150"></div></div>
+  <div class="row"><div><label for="tc">Closing (s)</label><input type="number" id="tc" value="1" min="0.3" max="10" step="0.1"></div><div><label for="te">Ejection (s)</label><input type="number" id="te" value="1" min="0.5" max="10" step="0.1"></div></div>
+  <h3>Machine and model</h3>
+  <label for="ton">Clamp capacity <span class="v" id="tonV"></span></label><input type="range" id="ton" min="1" max="800" value="150">
+  <label for="Cf">Frozen layer factor C<sub>f</sub> <span class="v" id="CfV"></span></label><input type="range" id="Cf" min="0" max="2" step="0.05" value="1">
+  <label for="belt">Conveyor speed <span class="v" id="beltV">1×</span></label><input type="range" id="belt" min="0" max="2" step="0.25" value="1">
   <label for="speed">Playback speed <span class="v" id="spV">1×</span></label><input type="range" id="speed" min="0.25" max="4" step="0.25" value="1">
 </aside>
 
@@ -56,7 +83,7 @@
   <div class="box">
     <p class="g">ME455 Group 1, project 2.4<br>Ahmed Emad Malek, Hasan Mücahit Akdoğan</p>
     <h1>Injection moulding digital twin</h1>
-    <p>You are on the factory floor. Walk to the machine, start it at its control panel, and look inside while it runs.</p>
+    <p>You are on the factory floor. Walk to the machine, start it at its control panel, watch a part being made, then pick it up and open it.</p>
     <button id="go" disabled>Loading the factory</button>
     <div class="track"><div id="load"></div></div><p id="err"></p>
     <p class="how">Move the mouse to look, no clicking needed. Walk with the arrow keys or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, hold <kbd>Shift</kbd> to run. Press <kbd>E</kbd> or click to use what you see. If the cursor disappears, <kbd>Esc</kbd> brings it back. On a phone: left thumb walks, right thumb looks, tap to use.</p>

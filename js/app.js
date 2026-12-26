@@ -136,16 +136,7 @@ function select(id) {
 function renderInspector(r) {
   const p = PART_BY_ID[VIEW.selected];
   if (!p) return;
-  const ph = $('inspPhoto');
-  if (p.photo) {
-    if (!ph.src.endsWith(p.photo)) {
-      ph.hidden = false;
-      ph.onerror = () => { ph.hidden = true; };   // photo not in yet: just omit it
-      ph.onload  = () => { ph.hidden = false; };
-      ph.src = p.photo;
-    }
-    ph.alt = p.name;
-  } else ph.hidden = true;
+  $('insp3d').href = 'index.html#part=' + p.id;
   $('inspGroup').textContent = p.group;
   $('inspTitle').textContent = p.name;
   $('inspWhat').textContent = p.what;
