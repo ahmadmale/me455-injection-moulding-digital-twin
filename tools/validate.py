@@ -82,7 +82,7 @@ def cooling_time(mat, h, T_melt, T_mould, T_eject):
 
 
 def specific_volume(mat, T):
-    if T <= mat["T_t"]:
+    if T < mat["T_t"]:
         return mat["v25"] + mat["beta_s"] * (T - 25)
     return (mat["v25"] + mat["beta_s"] * (mat["T_t"] - 25) + mat["dv_t"]
             + mat["beta_m"] * (T - mat["T_t"]))
@@ -101,12 +101,17 @@ def residual(mat, h, T_nf, T_mould):
 
 
 def solve(case):
-    mat = MATS[case["material"]]
+    mat = dict(MATS[case["material"]], **case.get("material_override", {}))
     geo = case["geometry"]
     f = filling(mat, geo, case["T_melt"], case["t_fill"], case.get("Cf", 1.0))
     T_eject = case.get("T_eject", mat["T_eject"])
     t_cool = cooling_time(mat, geo["h"], case["T_melt"], case["T_mould"], T_eject)
-    t_cycle = case["t_close"] + case["t_fill"] + case["t_pack"] + t_cool + case["t_eject"]
+    V_shot = f["V"] * case["n_cav"]
+    t_rec = V_shot / (case.get("plast_cm3_s", 30) * 1e-6)         # screw recovery
+    t_set = max(t_cool, case["t_pack"] + t_rec)                   # both run inside the cooling time
+    t_cycle = case["t_close"] + case["t_fill"] + t_set + case["t_eject"]
+    F_fill = case["n_cav"] * f["F_clamp"]
+    F_hold = case["n_cav"] * case["p_hold"] * f["A_proj"]
     S_v, S_l = shrinkage(mat, case["p_hold"])
     surf, core = residual(mat, geo["h"], mat["T_nf"], case["T_mould"])
     return {
@@ -117,8 +122,11 @@ def solve(case):
         "gammadot_w_1_s": f["gammadot_w"],
         "eta_Pa_s":       f["eta"],
         "p_gate_MPa":     f["p_gate"] / 1e6,
-        "F_clamp_t":      f["F_clamp"] / 9810,
+        "F_fill_t":       F_fill / 9810,
+        "F_hold_t":       F_hold / 9810,
+        "F_clamp_t":      max(F_fill, F_hold) / 9810,
         "t_cool_s":       t_cool,
+        "t_recovery_s":   t_rec,
         "t_cycle_s":      t_cycle,
         "parts_per_h":    3600 * case["n_cav"] / t_cycle,
         "V_shot_cm3":     f["V"] * case["n_cav"] * 1e6,
@@ -126,6 +134,29 @@ def solve(case):
         "sigma_surf_MPa": surf / 1e6,
         "sigma_core_MPa": core / 1e6,
     }
+
+
+# ---- the course's own solved exercises --------------------------------
+def course():
+    """ME455 lecture answers that these equations have to give."""
+    box = solve(dict(material="PP", material_override={"alpha": 1.0e-7}, geometry=dict(type="strip", L=0.18, W=0.12, h=0.0024),
+                     T_melt=230, T_mould=30, T_eject=90, t_fill=1.0, p_hold=30e6, t_pack=2.0, plast_cm3_s=60,
+                     t_close=1.5, t_eject=1.5, n_cav=2))
+    disc = solve(dict(material="PP", material_override={"m0": 4300.0, "a": 0.0}, geometry=dict(type="disc", R=0.15, h=0.0015),
+                      T_melt=230, T_mould=30, t_fill=1.5, p_hold=0.0, t_pack=0.0, t_close=1.0, t_eject=1.0, n_cav=1, Cf=0.0))
+    rows = [("Ch.6  storage-box lid, cooling time (s)", box["t_cool_s"], 5.8, 0.05),
+            ("Ch.6  storage-box lid, cycle time (s)", box["t_cycle_s"], 9.8, 0.05),
+            ("Ch.6  storage-box lid, output (lids/h)", box["parts_per_h"], 735, 3),
+            ("Ch.6  storage-box lid, clamp force (t)", box["F_clamp_t"], 132, 0.5),
+            ("Ch.6b centre-gated PP lid, gate pressure (MPa)", disc["p_gate_MPa"], 12.3, 0.05),
+            ("Ch.6b centre-gated PP lid, clamp force, filling (t)", disc["F_fill_t"], 21, 0.5)]
+    print("\nSolved exercises from the ME455 lectures\n")
+    ok = True
+    for name, v, want, tol in rows:
+        good = abs(v - want) <= tol
+        ok &= good
+        print("  %-52s %9.2f   lecture %7.1f   %s" % (name, v, want, "ok" if good else "MISMATCH"))
+    return ok
 
 
 # ---- runner -----------------------------------------------------------
@@ -163,4 +194,5 @@ def run(REF):
 
 
 if __name__ == "__main__":
-    sys.exit(max([run(f) for f in REFS]))
+    bad = max([run(f) for f in REFS])
+    sys.exit(max(bad, 0 if course() else 1))

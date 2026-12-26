@@ -23,6 +23,8 @@ const EXTRA = [
     fig: r => [['Cycle time', r.t_cycle.toFixed(2) + ' s'], ['Output', r.shotsPerHour.toFixed(0) + ' parts/h']] },
   { id: 'cover', name: 'Clamp cover', group: 'Machine', what: 'Sheet-metal housing over the toggle. Switch on X-ray to watch the links fold and lock behind it.', fig: r => [['Clamp force held', r.F_clamp_t.toFixed(1) + ' t']] },
   { id: 'cabinet', name: 'Power and hydraulics cabinet', group: 'Machine', what: 'Holds the drives, the pump and the control electronics behind louvred doors.', fig: r => [['Machine capacity', r.machine.tonnage + ' t']] },
+  { id: 'check', name: 'Check valve', group: 'Injection unit', what: 'A loose ring behind the screw tip. While the screw pushes, during filling and holding, the melt presses it back on its seat, so nothing leaks backwards. While the screw turns to load the next shot it moves forward and lets melt through.',
+    fig: r => [['Holding time', r.t_pack.toFixed(1) + ' s'], ['Loading the next shot', r.t_rec.toFixed(2) + ' s']] },
   { id: 'carriage', name: 'Injection carriage', group: 'Injection unit', what: 'Slides the whole injection unit forward so that the nozzle seals against the sprue bush.', fig: r => [['Peak pressure', (r.p_gate / 1e6).toFixed(1) + ' MPa']] },
   { id: 'robot', name: 'Take-out robot', group: 'Machine', what: 'Three-axis picker used for parts that must not be dropped. It is parked here: this job drops its parts onto the conveyor.', fig: r => [['Ejection time', r.t_eject.toFixed(1) + ' s']] }
 ];
@@ -31,7 +33,7 @@ const INFO = { ...PART_BY_ID }; for (const p of EXTRA) INFO[p.id] = p;
 /* where the camera goes to look at each part, and whether the covers fade */
 const VIEW = {
   hopper: [[1.9, 2.55, 2.3], [1.42, 2.45, 0]], barrel: [[.75, 2.0, 1.75], [.6, 1.6, 0]], heater: [[.95, 1.95, 1.2], [.6, 1.62, 0]],
-  screw: [[.55, 1.9, 1.25], [.62, 1.6, 0], 0], cushion: [[-.1, 1.85, .95], [.1, 1.6, 0], 0], nozzle: [[-.3, 1.95, 1.05], [-.4, 1.6, 0], 0], sprue: [[-.62, 1.86, .85], [-.80, 1.6, 0], 0],
+  screw: [[.55, 1.9, 1.25], [.62, 1.6, 0], 0], check: [[.12, 1.80, .62], [.20, 1.6, 0], 0], cushion: [[-.1, 1.85, .95], [.1, 1.6, 0], 0], nozzle: [[-.3, 1.95, 1.05], [-.4, 1.6, 0], 0], sprue: [[-.62, 1.86, .85], [-.80, 1.6, 0], 0],
   'mould-cav': [[-1.40, 1.80, 1.1], [-.92, 1.6, 0], .6], 'mould-core': [[-.62, 1.78, 1.2], [-1.2, 1.58, 0], .6], cool: [[-.72, 1.85, 1.15], [-.98, 1.6, 0], 0],
   melt: [[-.78, 1.90, .72], [-.96, 1.72, 0], 0], skin: [[-.93, 1.70, .17], [-.955, 1.665, 0], 0], pin: [[-.85, 1.85, .95], [-1.12, 1.6, 0], 0],
   'platen-fix': [[-1.25, 2.0, 1.75], [-.5, 1.6, 0]], 'platen-mov': [[-1.0, 2.0, 1.8], [-1.6, 1.6, 0]], 'platen-end': [[-2.7, 2.1, 1.9], [-3.3, 1.6, 0], .1],
@@ -39,7 +41,7 @@ const VIEW = {
   bed: [[-2.0, 1.4, 3.0], [-1.2, .6, 0]], belt: [[-.2, 1.5, 3.1], [-1.0, .4, 1.2]], hmi: [[.02, 1.78, 1.62], [.01, 1.72, .9]], cover: [[-2.6, 2.0, 2.7], [-2.8, 1.6, 0]],
   cabinet: [[2.7, 1.5, 2.6], [2.4, .7, 0]], carriage: [[1.6, 1.7, 2.2], [1.5, 1.25, 0]], robot: [[-2.4, 2.6, 2.7], [-1.0, 2.75, -.6]]
 };
-const ORDER = ['hopper', 'barrel', 'heater', 'screw', 'cushion', 'nozzle', 'sprue', 'mould-cav', 'mould-core', 'cool', 'melt', 'skin', 'pin', 'platen-fix', 'platen-mov', 'platen-end', 'tie', 'toggle', 'guard', 'guardframe', 'drive', 'carriage', 'cabinet', 'bed', 'cover', 'belt', 'robot', 'hmi'];
+const ORDER = ['hopper', 'barrel', 'heater', 'screw', 'check', 'cushion', 'nozzle', 'sprue', 'mould-cav', 'mould-core', 'cool', 'melt', 'skin', 'pin', 'platen-fix', 'platen-mov', 'platen-end', 'tie', 'toggle', 'guard', 'guardframe', 'drive', 'carriage', 'cabinet', 'bed', 'cover', 'belt', 'robot', 'hmi'];
 
 /* ------------------------------------------------------------ renderer */
 const canvas = $('view');
@@ -56,7 +58,7 @@ addEventListener('resize', size);
 
 /* ------------------------------------------------------------ settings and solver */
 let DB = null, cached = null, key = '';
-const IDS = ['prod', 'mat', 'L', 'W', 'Rd', 'Ht', 'h', 'Tm', 'Tw', 'Te', 'tf', 'ph', 'tp', 'tc', 'te', 'Cf', 'ncav', 'ton'];
+const IDS = ['prod', 'mat', 'L', 'W', 'Rd', 'Ht', 'h', 'Tm', 'Tw', 'Te', 'tf', 'ph', 'tp', 'tc', 'te', 'Cf', 'ncav', 'ton', 'pl'];
 let color = new THREE.Color(0xd3261c);
 const num = (id, lo, hi) => { const v = parseFloat($(id).value); return clamp(Number.isFinite(v) ? v : lo, lo, hi); };
 /* the geometry the solver works with, and (shape) what is drawn round it */
@@ -72,19 +74,19 @@ function solve() {
     cached = P.solve({ key: $('mat').value, mat, geo: geoOf($('prod').value),
       T_eject: num('Te', 40, 160),
       T_melt: num('Tm', 150, 300), T_mould: num('Tw', 10, 110), t_fill: num('tf', .1, 5), p_hold: num('ph', 0, 120) * 1e6, t_pack: num('tp', 0, 15),
-      t_close: num('tc', .3, 10), t_eject: num('te', .5, 10), n_cav: Math.round(num('ncav', 1, 16)), Cf: num('Cf', 0, 2), machine: { tonnage: num('ton', 1, 800) } });
+      t_close: num('tc', .3, 10), t_eject: num('te', .5, 10), n_cav: Math.round(num('ncav', 1, 16)), Cf: num('Cf', 0, 2), machine: { tonnage: num('ton', 1, 800), plast: num('pl', 5, 200) * 1e-6 } });
     key = k; cached.key = $('mat').value; labels(); if (ME) build(cached);
   }
   return cached;
 }
 function labels() {
   $('hV').textContent = num('h', .5, 6).toFixed(1) + ' mm'; $('TmV').textContent = $('Tm').value + ' °C'; $('TwV').textContent = $('Tw').value + ' °C';
-  $('tfV').textContent = num('tf', .1, 5).toFixed(2) + ' s'; $('phV').textContent = $('ph').value + ' MPa'; $('tpV').textContent = num('tp', 0, 15).toFixed(1) + ' s'; $('tonV').textContent = $('ton').value + ' t';
+  $('tfV').textContent = num('tf', .1, 5).toFixed(2) + ' s'; $('phV').textContent = $('ph').value + ' MPa'; $('tpV').textContent = num('tp', 0, 15).toFixed(1) + ' s'; $('tonV').textContent = $('ton').value + ' t'; $('plV').textContent = $('pl').value + ' cm³/s';
   $('TeV').textContent = $('Te').value + ' °C'; $('CfV').textContent = num('Cf', 0, 2).toFixed(2); const d = FLOW[$('prod').value]; $('dStrip').hidden = d !== 'strip'; $('dRound').hidden = d === 'strip'; $('dHigh').hidden = d !== 'cup';
 }
 /* what the settings do to the part itself */
 const shortOf = r => P.reach(r, 180e6);
-const flashOf = r => r.F_clamp_t > r.machine.tonnage;
+const flashOf = r => r.F_clamp_t > r.machine.tonnage && shortOf(r) >= 1;   /* a short shot never pressurises the whole cavity */
 const build = r => { ME.R.res = r; ME.R.parts.forEach((m, i) => { if (ME.R.p && ME.R.p.at[i]) dress(m.material, ME.R.p, r.key, i + 1, r); }); ME.R.setProduct(r.geo, r.n_cav, r.key, flashOf(r)); fitted(); };
 
 /* ------------------------------------------------------------ the cycle */
@@ -92,7 +94,7 @@ const sim = { run: false, t: 0, shots: 0, made: 0, stage: 'IDLE', f: 0, door: 0,
 const man = { open: 1, screw: 1, ej: 0, toOpen: 1, toScrew: 1, toEj: 0, fill: 0, cool: 0, hold: 0, hot: false, spent: false };
 function stageAt(r, t) {
   let a = 0;
-  for (const [n, d] of [['CLOSING', r.t_close], ['FILLING', r.t_fill], ['PACKING', r.t_pack], ['COOLING', r.t_cool], ['EJECTION', r.t_eject]]) {
+  for (const [n, d] of [['CLOSING', r.t_close], ['FILLING', r.t_fill], ['PACKING', r.t_pack], ['COOLING', r.t_rest], ['EJECTION', r.t_eject]]) {
     if (t < a + d) return { n, f: (t - a) / d }; a += d;
   }
   return { n: 'EJECTION', f: 1 };
@@ -109,11 +111,11 @@ let ME = null, crateBox = null; const free = [], parts = { geo: null, n: 0 };
 const Xp = -.98;                                            /* parting line */
 function verdict(r, o) {
   const l = []; if (o.fill < .995) l.push(['bad', `Short shot: only ${(o.fill * 100).toFixed(0)} % full`]); if (o.flash) l.push(['bad', 'Flash: the clamp could not hold the mould shut']);
-  if (o.T > r.T_eject + 1.5) l.push(['bad', `Taken out too hot, at ${o.T.toFixed(0)} °C`]); if (o.S > .02) l.push(['warn', 'High shrinkage: it needs more holding pressure']);
+  if (o.T > r.T_eject + 1.5) l.push(['bad', `Taken out too hot, at ${o.T.toFixed(0)} °C`]); if (o.S > P.shrinkLimit(r.mat)) l.push(['warn', 'High shrinkage for this plastic: it needs more holding pressure']);
   return l.length ? l : [['good', 'Good part']];
 }
 function release(r, q = {}) {
-  const R = ME.R, S = q.S ?? r.S_l, T = q.T ?? r.meanTempAt(r.t_cool), fill = Math.min(q.fill ?? 1, shortOf(r)); let lane = 0;
+  const R = ME.R, S = q.S ?? r.S_l, T = q.T ?? r.T_out, fill = Math.min(q.fill ?? 1, shortOf(r)); let lane = 0;
   R.parts.forEach(p => {
     if (!p.visible) return; p.updateWorldMatrix(true, false); const u = p.material.u, mt = plastic(FREE, R.p.round);
     dress(mt, R.p, r.key, p.userData.cav, r, S, 1); mt.u.uSgn.value = u.uSgn.value; mt.u.uFill.value = u.uFill.value; mt.u.uTau.value = 9;
@@ -143,7 +145,7 @@ function emptyCrate() { free.filter(p => p.st === 3 && !p.held).forEach(drop); c
 const FREE = new Cut(), scrap = new THREE.MeshStandardMaterial({ color: 0xe8541e, roughness: .4 });
 const st = { open: 1, eject: 0, fill: 0, screwX: .2, turn: 0, showPart: false };
 function drive(r, dt) {
-  const T = r.t_close + r.t_fill + r.t_pack + r.t_cool + r.t_eject;
+  const T = r.t_cycle;
   sim.door += clamp(sim.doorTo - sim.door, -dt * 1.1, dt * 1.1); ME.door(ease(sim.door));
   if (sim.run) { sim.t += dt * sim.speed * (watch && sim.stage === 'FILLING' ? .4 : 1); if (sim.t >= T) { sim.shots++; sim.released = false; if (sim.once) { sim.once = false; sim.run = false; sim.t = 0; sim.stage = 'IDLE'; sync(); } else sim.t = sim.t % T; } }
   if (swap) swapping(dt); else if (sim.mode === 'man') return byHand(r, dt);
@@ -153,9 +155,9 @@ function drive(r, dt) {
   if (n === 'IDLE') { st.open = swap ? swap.open : 1; st.showPart = false; st.screwX = .22; }
   if (n === 'CLOSING') { st.open = 1 - ease(f); st.showPart = false; st.screwX = .22; }
   if (n === 'FILLING') { st.open = 0; st.fill *= f; Tn = r.T_melt; tau = pi2 * f * r.t_fill * .12; st.screwX = .22 - .17 * f; }
-  if (n === 'PACKING') { st.open = 0; Tn = r.T_melt; tau = pi2 * r.t_fill * .12; st.screwX = .05 - .02 * f; }
-  if (n === 'COOLING') { st.open = 0; Tn = r.meanTempAt(f * r.t_cool); tau = pi2 * Math.max(f * r.t_cool, r.t_fill * .12); st.screwX = .03 + .19 * Math.min(1, f * 1.4); if (sim.run && f < .72) sim.turn -= dt * sim.speed * 9; }
-  if (n === 'EJECTION') { Tn = r.meanTempAt(r.t_cool); tau = pi2 * r.t_cool; st.open = ease(clamp(f / .5, 0, 1)); st.eject = f < .5 ? 0 : f < .75 ? ease((f - .5) / .25) : 1 - ease((f - .75) / .25); st.screwX = .22;
+  if (n === 'PACKING') { st.open = 0; Tn = r.meanTempAt(f * r.t_pack); tau = pi2 * Math.max(f * r.t_pack, r.t_fill * .12); st.screwX = .05 - .02 * f; }
+  if (n === 'COOLING') { const c = r.t_pack + f * r.t_rest, back = f * r.t_rest / r.t_rec; st.open = 0; Tn = r.meanTempAt(c); tau = pi2 * Math.max(c, r.t_fill * .12); st.screwX = .03 + .19 * Math.min(1, back); if (sim.run && back < 1) sim.turn -= dt * sim.speed * 9; }
+  if (n === 'EJECTION') { Tn = r.T_out; tau = pi2 * r.t_set; st.open = ease(clamp(f / .5, 0, 1)); st.eject = f < .5 ? 0 : f < .75 ? ease((f - .5) / .25) : 1 - ease((f - .75) / .25); st.screwX = .22;
     if (f > .72 && !sim.released && sim.run) { sim.released = true; pose(ME.R, st); release(r); } st.showPart = !sim.released; }
   if (n !== 'EJECTION' && n !== 'CLOSING') sim.released = false;
   const feed = n === 'FILLING' || n === 'PACKING'; paint(r, Tn, tau, feed || n === 'COOLING' || (n === 'EJECTION' && !sim.released), feed, dt);
@@ -193,7 +195,7 @@ function byHand(r, dt) {
     man.open = to(man.open, man.toOpen, d / r.t_close); const was = man.screw; man.screw = to(man.screw, man.toScrew, d / (man.toScrew > man.screw ? 1.2 : r.t_fill)); man.ej = to(man.ej, man.toEj, d / .35);
     if (man.screw < was && man.open < .01 && !man.spent) man.fill = Math.max(man.fill, Math.min(1, (1 - man.screw) / .97));
     if (man.fill >= 1 && man.screw < .1) man.hold += d; if (man.fill > 0 && man.screw > was) man.spent = true; if (man.screw > was) sim.turn -= d * 9;
-    if (man.fill > 0 && (man.hold > r.t_pack || man.spent)) man.cool += d;
+    if (man.fill >= 1 || (man.fill > 0 && man.spent)) man.cool += d;
   }
   const full = Math.min(man.fill, shortOf(r)), Tn = handT(r), pi2 = Math.PI ** 2 * r.mat.alpha / r.geo.h ** 2;
   Object.assign(st, { open: ease(man.open), eject: man.ej, fill: full, showPart: man.fill > 0, screwX: .03 + .19 * man.screw });
@@ -478,7 +480,7 @@ function swapCam(dt) {
   const p = [.55 - 2.2 * q, 2.35 + .1 * q, 2.75 + 2.6 * q], t = [a.x, a.y + (q > .02 && q < .98 ? .1 : 0), a.z]; for (let i = 0; i < 3; i++) { v[0][i] += (p[i] - v[0][i]) * k; v[1][i] += (t[i] - v[1][i]) * k * 1.5; }
 }
 function endSwap() {                                         /* also what Skip does: everything where it belongs */
-  const w = swap; if (!w) return; tool(true); swap = null; if ($('prod').value !== w.to) apply(w.to); hoses(true); fitted(); sim.door = sim.doorTo = 0; TOOLS.crane(RACK.x + 1.15, 4.4, RACK.z, Math.PI / 2, false); document.body.classList.remove('film', 'swap'); focus = null; document.body.classList.remove('focus'); back(); toast(`${PRODUCTS[w.to].name}: mould fitted, settings loaded. Press Start, or watch one being made.`);
+  const w = swap; if (!w) return; tool(true); swap = null; if ($('prod').value !== w.to) apply(w.to); hoses(true); fitted(); sim.door = sim.doorTo = 0; TOOLS.crane(RACK.x + 1.15, 4.4, RACK.z, Math.PI / 2, false); document.body.classList.remove('film', 'swap'); focus = null; document.body.classList.remove('focus'); back(); me.pitch = me.pT = -.06; me.yT = me.yaw + Math.atan2(Math.sin(Math.atan2(me.x + .6, me.z) - me.yaw), Math.cos(Math.atan2(me.x + .6, me.z) - me.yaw)); toast(`${PRODUCTS[w.to].name}: mould fitted, settings loaded. Press Start, or watch one being made.`);
 }
 /* small pictures of the products, rendered from the same solids the machine makes */
 function portraits() {
@@ -546,7 +548,7 @@ document.querySelectorAll('#bar button').forEach(b => b.addEventListener('click'
 const SAY = {
   IDLE: () => 'Walk to the control panel beside the yellow door and press START.', CLOSING: () => 'The toggle straightens and locks the mould shut.',
   FILLING: r => `The screw pushes melt into the cavity. Pressure climbs to ${(r.p_gate / 1e6).toFixed(1)} MPa.`, PACKING: r => `${(r.p_hold / 1e6).toFixed(0)} MPa is held to make up for shrinkage.`,
-  COOLING: r => `The ${(r.geo.h * 1000).toFixed(1)} mm wall needs ${r.t_cool.toFixed(2)} s to reach ${r.T_eject} °C.`, EJECTION: () => 'The mould opens. ' + making().eject
+  COOLING: r => r.limit === 'screw' && sim.f * r.t_rest + r.t_pack > r.t_cool ? 'Cold enough, but the mould waits: the screw is still loading the next shot.' : `The ${(r.geo.h * 1000).toFixed(1)} mm wall needs ${r.t_cool.toFixed(2)} s from the end of filling to reach ${r.T_eject} °C. The screw loads the next shot meanwhile.`, EJECTION: () => 'The mould opens. ' + making().eject
 };
 let hudT = -1;
 function hud(r, Tn, now) {

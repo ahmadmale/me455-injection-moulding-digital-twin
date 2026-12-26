@@ -15,10 +15,10 @@ const PLATES = loadPlates(() => render());
 const CAM = makeCamera();
 
 const PRESETS = {
-  'Thin-wall lid (PP)':      { mat:'PP',   cav:'disc',  R:60, h:1.2, Tm:245, Tw:30, tf:0.6, ph:45, tp:3,  ncav:4, ton:150 },
+  'Thin-wall lid (PP)':      { mat:'PP',   cav:'disc',  R:60, h:1.2, Tm:245, Tw:30, tf:0.6, ph:45, tp:1,  ncav:4, ton:250 },
   'Thick plate (PP)':        { mat:'PP',   cav:'strip', L:150, W:80, h:4.0, Tm:230, Tw:40, tf:2.0, ph:30, tp:6, ncav:1, ton:150 },
   'PS housing':              { mat:'PS',   cav:'strip', L:120, W:60, h:2.0, Tm:220, Tw:45, tf:1.0, ph:40, tp:4, ncav:2, ton:200 },
-  'PE-HD container':         { mat:'PE-HD',cav:'disc',  R:70, h:2.5, Tm:240, Tw:25, tf:1.2, ph:35, tp:4, ncav:2, ton:250 },
+  'PE-HD container':         { mat:'PE-HD',cav:'disc',  R:70, h:2.5, Tm:240, Tw:25, tf:1.2, ph:50, tp:2, ncav:2, ton:250 },
   'PVC (narrow window)':     { mat:'PVC',  cav:'strip', L:100, W:50, h:2.0, Tm:195, Tw:40, tf:1.5, ph:50, tp:5, ncav:1, ton:200 },
   'Short-shot risk':         { mat:'PS',   cav:'strip', L:200, W:60, h:0.8, Tm:185, Tw:20, tf:0.3, ph:20, tp:2, ncav:1, ton:150 }
 };
@@ -34,7 +34,7 @@ async function init() {
   $('presets').innerHTML = Object.keys(PRESETS).map(k => `<button data-p="${k}">${k}</button>`).join('');
   $('presets').onclick = e => { const k = e.target.dataset.p; if (k) applyPreset(PRESETS[k]); };
 
-  ['mat','cav','L','W','R','h','ncav','Tm','Tw','tf','ph','tp','tc','te','ton','cf']
+  ['mat','cav','L','W','R','h','ncav','Tm','Tw','tf','ph','tp','tc','te','ton','pl','cf']
     .forEach(id => { $(id).addEventListener('input', () => { if (id==='cav') toggleGeo(); render(); }); });
 
   $('play').onclick = () => { playing = !playing; $('play').classList.toggle('on', playing);
@@ -46,7 +46,7 @@ async function init() {
   $('toFill').onclick = () => jump(r => r.t_fill * 0.45);
   $('toPack').onclick = () => jump(r => r.t_fill);
   $('toCool').onclick = () => jump(r => r.t_fill + r.t_pack);
-  $('toEnd').onclick  = () => jump(r => r.t_fill + r.t_pack + r.t_cool);
+  $('toEnd').onclick  = () => jump(r => r.t_fill + r.t_set);
 
   $('saveA').onclick = () => { caseA = snapshot(); render(); };
   $('saveB').onclick = () => { caseB = snapshot(); render(); };
@@ -179,11 +179,11 @@ function inputs() {
     t_fill: +$('tf').value, p_hold: +$('ph').value * 1e6, t_pack: +$('tp').value,
     t_close: +$('tc').value, t_eject: +$('te').value,
     n_cav: Math.max(1, +$('ncav').value), Cf: +$('cf').value,
-    machine: { tonnage: +$('ton').value }
+    machine: { tonnage: +$('ton').value, plast: +$('pl').value * 1e-6 }
   };
 }
 const solveNow = () => P.solve(inputs());
-const totalTime = r => r.t_fill + r.t_pack + r.t_cool + r.t_eject;
+const totalTime = r => r.t_fill + r.t_set + r.t_eject;
 
 function applyPreset(p) {
   $('mat').value = p.mat; $('cav').value = p.cav; toggleGeo();
@@ -260,7 +260,7 @@ function render() {
   $('tfV').textContent = (+$('tf').value).toFixed(2) + ' s';
   $('phV').textContent = $('ph').value + ' MPa';
   $('tpV').textContent = (+$('tp').value).toFixed(1) + ' s';
-  $('tonV').textContent = $('ton').value + ' t';
+  $('tonV').textContent = $('ton').value + ' t'; $('plV').textContent = $('pl').value + ' cm³/s';
   $('cfV').textContent = (+$('cf').value).toFixed(2);
   $('scrub').value = Math.round(1000 * tNow / T);
   $('matNote').innerHTML = `Power law m₀=${r.mat.m0.toExponential(1)} Pa·sⁿ, n=${r.mat.n},
@@ -311,7 +311,7 @@ function traceAt(r, t) {
 function renderPhaseBar(r) {
   const T = totalTime(r);
   const seg = [['Filling', r.t_fill, '#ffb020'], ['Packing', r.t_pack, '#ff7a59'],
-               ['Cooling', r.t_cool, '#35d6e8'], ['Ejection', r.t_eject, '#5be07a']];
+               ['Cooling, gate frozen', r.t_rest, '#35d6e8'], ['Ejection', r.t_eject, '#5be07a']];
   $('phasebar').innerHTML = seg.map(([n, d, c]) =>
     `<div title="${n} ${d.toFixed(2)} s" style="width:${100*d/T}%;background:${c}"></div>`).join('');
 }
@@ -337,11 +337,11 @@ function renderTemp(r) {
   const pts = []; for (let i = 0; i <= 120; i++) { const t = T*i/120; pts.push([t, r.meanTempAt(t)]); }
   const s = [{ pts, color: C('--cyan'), width: 2.4, fill: 'rgba(53,214,232,.09)' }];
   plot($('chT'), {
-    height: 210, series: s, xlabel: 'cooling time (s)', ylabel: 'mean part T (°C)',
+    height: 210, series: s, xlabel: 'time since the end of filling (s)', ylabel: 'mean part T (°C)',
     ymin: r.T_mould - 5,
     notes: [{ text: `demould ${r.T_eject} °C`, x: T*0.52, y: r.T_eject + 6, color: C('--amber') },
             { text: `t_cool = ${r.t_cool.toFixed(2)} s`, x: 0, y: r.T_melt*0.92, color: C('--dim'), dx: 6 }],
-    marker: Math.max(0, tNow - r.t_fill - r.t_pack)
+    marker: Math.max(0, tNow - r.t_fill)
   });
 }
 
@@ -380,6 +380,8 @@ function renderCompare(r) {
     ['Wall shear rate (1/s)',       x => x.gammadot_w.toFixed(0)],
     ['Melt viscosity (Pa·s)',       x => x.eta.toFixed(0)],
     ['Cooling time (s)',            x => x.t_cool.toFixed(2)],
+    ['Holding + screw recovery (s)', x => (x.t_pack + x.t_rec).toFixed(2)],
+    ['Cycle set by',                x => x.limit === 'cooling' ? 'cooling' : 'hold + screw'],
     ['Cycle time (s)',              x => x.t_cycle.toFixed(2)],
     ['Output (parts/h)',            x => x.shotsPerHour.toFixed(0)],
     ['Linear shrinkage (%)',        x => (x.S_l*100).toFixed(2)],
@@ -398,10 +400,10 @@ function renderAssumptions(r) {
   const g = r.geo.type === 'disc'
     ? `γ̇_w(r) = (2n+1)·Q /(n·π·r·h²)
 p_gate   = (2m/h)·[(2n+1)Q/(nπh²)]ⁿ · R^(1−n)/(1−n)
-F_clamp  = [(1−n)/(3−n)]·πR²·p_gate`
+F_fill   = [(1−n)/(3−n)]·πR²·p_gate`
     : `γ̇_w = [2(2n+1)/n]·Q /(W·h²)
 τ_w  = m·γ̇_wⁿ ,   Δp = (2L/h)·τ_w
-F_clamp = ½·p_gate·A_proj`;
+F_fill = ½·p_gate·A_proj`;
   $('assume').innerHTML = `
     <b>What the twin calculates</b> — filling pressure, wall shear rate, viscosity, clamp force,
     cooling time, cycle time, output, shrinkage and frozen-in residual stress. These are marked
@@ -409,6 +411,9 @@ F_clamp = ½·p_gate·A_proj`;
     packing-pressure decay are <span style="color:var(--schem)">schematic</span>.
     <div class="eq">η = m(T)·γ̇^(n−1),   m(T) = m₀·exp(−a(T−T₀))</div>
     <div class="eq">${g}</div>
+    <div class="eq">F_clamp = n_cav · max(F_fill, p_hold·A_proj)</div>
+    <div class="eq">t_cycle = t_close + t_fill + max(t_cool, t_hold + t_recovery) + t_eject
+t_recovery = V_shot / plasticating rate</div>
     <div class="eq">t_cool = h²/(π²α)·ln[(8/π²)·(T_M−T_W)/(T_D−T_W)]
 T̄(t)   = T_W + (8/π²)(T_M−T_W)·exp(−π²αt/h²)</div>
     <div class="eq">S_v = [v(T_nf)−v(25)]/v(T_nf) − κ·p_hold ,  S_l ≈ S_v/3
@@ -418,6 +423,8 @@ T̄(t)   = T_W + (8/π²)(T_M−T_W)·exp(−π²αt/h²)</div>
       <li>Isothermal power-law flow in a thin channel; inertia and elasticity neglected.</li>
       <li>The solidified skin is handled only through an effective thickness h_eff = h − 2·C_f√(αt_fill)
           (currently s_f = ${(r.s_f*1000).toFixed(2)} mm, h_eff = ${(r.h_eff*1000).toFixed(2)} mm).</li>
+      <li>During holding the mean cavity pressure is taken as the holding pressure, with no loss along the part.</li>
+      <li>Holding and screw recovery run inside the cooling time, which starts at the end of filling.</li>
       <li>Cooling is one-dimensional through the wall, with constant α and a constant mould-wall temperature.</li>
       <li>Shrinkage uses a linearised two-branch specific-volume curve with a constant compressibility,
           not a Tait PvT fit; it is an indication of trend, not a dimensional prediction.</li>

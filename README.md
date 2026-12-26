@@ -94,27 +94,47 @@ One-dimensional slab, **full wall thickness** `h` — the convention used in the
 
 ```
 t_cool = h²/(π²α)·ln[(8/π²)·(T_M − T_W)/(T_D − T_W)]
-T̄(t)   = T_W + (8/π²)(T_M − T_W)·exp(−π²·α·t/h²)
+T̄(t)   = T_W + (T_M − T_W)·Σ 8/(k²π²)·exp(−k²π²·α·t/h²)      k = 1, 3, 5 …
 ```
 
 ### Cycle and output
 
 ```
-t_cycle = t_close + t_fill + t_pack + t_cool + t_eject
-parts/h = 3600·n_cav / t_cycle
+t_cycle    = t_close + t_fill + max(t_cool, t_hold + t_recovery) + t_eject
+t_recovery = V_shot / plasticating rate
+parts/h    = 3600·n_cav / t_cycle
 ```
+
+Cooling is counted from the end of filling. Holding and screw recovery run inside it and only set the
+cycle when together they take longer; the pages say which of the two it is. The plasticating rate
+(30 cm³/s by default) is an assumed machine value that can be changed.
+
+### Clamp force (Ch. 6 and 6b)
+
+The mould has to stay shut against the mean cavity pressure on **all** cavities, both at the end of
+filling and during holding. The larger one is reported:
+
+```
+F_clamp = n_cav · max(F_fill, p_hold·A_proj)          1 t = 9.81 kN
+```
+
+`F_fill` is the strip, disc or cup result above. During holding the mean cavity pressure is taken as the
+holding pressure, without a loss along the part.
 
 ### Shrinkage (Ch. 6c, simplified PvT)
 
 Specific volume is a linearised two-branch curve (solid below the transition temperature, melt
-above it) with a constant isothermal compressibility `κ`:
+above it) with a constant isothermal compressibility `κ`. `v(T_nf)` is taken on the melt side, so for
+PP and PE it includes the step where the crystals form:
 
 ```
 S_v = [v(T_nf) − v(25 °C)] / v(T_nf) − κ·p_hold         S_l ≈ S_v/3
 ```
 
 This reproduces the two trends that matter — more holding pressure gives less shrinkage, a higher
-no-flow temperature gives more — without fitting a full Tait equation.
+no-flow temperature gives more — without fitting a full Tait equation. For PP it gives about 2 to 3 %,
+inside the 1 to 3 % the course quotes for semicrystalline plastics; for PS about 0.2 to 0.4 %, at or
+below the low end of the 0.4 to 0.8 % quoted for amorphous ones.
 
 ### Frozen-in residual stress (Ch. 6c)
 
@@ -173,7 +193,7 @@ python3 tools/validate.py
 Expected output:
 
 ```
-  quantity                 computed       expected
+  quantity                 computed       expected   
   --------------------------------------------------------------
   Q_cm3_s                   22.6195        22.6195   ok
   m_Pa_sn                 6651.9033      6651.9033   ok
@@ -182,12 +202,15 @@ Expected output:
   gammadot_w_1_s           283.5661       283.5661   ok
   eta_Pa_s                 200.5858       200.5858   ok
   p_gate_MPa                 7.8635         7.8635   ok
-  F_clamp_t                  2.1453         2.1453   ok
+  F_fill_t                   4.2906         4.2906   ok
+  F_hold_t                  80.7015        80.7015   ok
+  F_clamp_t                 80.7015        80.7015   ok
   t_cool_s                   4.4759         4.4759   ok
-  t_cycle_s                 10.4759        10.4759   ok
-  parts_per_h              687.2891       687.2891   ok
+  t_recovery_s               1.5080         1.5080   ok
+  t_cycle_s                  7.5080         7.5080   ok
+  parts_per_h              958.9816       958.9816   ok
   V_shot_cm3                45.2389        45.2389   ok
-  S_l_pct                    0.4401         0.4401   ok
+  S_l_pct                    2.4345         2.4345   ok
   sigma_surf_MPa           -13.5000       -13.5000   ok
   sigma_core_MPa             6.7500         6.7500   ok
 
@@ -196,10 +219,24 @@ Expected output:
 
 To see the same case in the dashboard, select **PP**, cavity type **Centre-gated disc**, R = 60 mm,
 h = 2.0 mm, 2 cavities, melt 230 °C, mould 30 °C, fill 1.0 s, hold 35 MPa, packing 3.0 s. The tiles
-show 7.9 MPa peak filling pressure, 2.1 t clamp force, 4.48 s cooling and 687 parts/h.
+show 7.9 MPa peak filling pressure, 80.7 t clamp force, 4.48 s cooling and 959 parts/h.
 
 The script then checks a second case the same way: a **PP drinking cup, R = 33 mm, H = 90 mm,
-h = 1.4 mm** (`tools/reference_cup.json`): 39.0 MPa, 9.8 t and 2.18 s of cooling.
+h = 1.4 mm** (`tools/reference_cup.json`): 39.0 MPa, 31.4 t and 2.18 s of cooling.
+Here holding plus screw recovery take 3.06 s, so the screw sets the cycle and not the cooling.
+
+Last, it solves two exercises from the ME455 lectures and compares with the lecture answers:
+
+```
+Solved exercises from the ME455 lectures
+
+  Ch.6  storage-box lid, cooling time (s)                   5.80   lecture     5.8   ok
+  Ch.6  storage-box lid, cycle time (s)                     9.80   lecture     9.8   ok
+  Ch.6  storage-box lid, output (lids/h)                  734.63   lecture   735.0   ok
+  Ch.6  storage-box lid, clamp force (t)                  132.11   lecture   132.0   ok
+  Ch.6b centre-gated PP lid, gate pressure (MPa)           12.25   lecture    12.3   ok
+  Ch.6b centre-gated PP lid, clamp force, filling (t)      20.89   lecture    21.0   ok
+```
 
 `python3 tools/validate.py --write` regenerates the stored expected values after a model change.
 
@@ -344,10 +381,10 @@ comparison table and the overlaid cavity-pressure curves then show both. Useful 
 
 | Vary | What to look for |
 |---|---|
-| Wall thickness 1.5 → 3 mm | cooling time grows with `h²`, output collapses, filling pressure falls |
+| Wall thickness 1.5 → 3 mm | cooling time grows with `h²`, output falls, filling pressure falls, clamp force stays (holding sets it) |
 | Fill time 0.3 → 2 s | shear-thinning versus frozen-layer growth — pressure is non-monotonic |
-| Melt temperature 210 → 260 °C | `m(T)` falls exponentially, so pressure and clamp force fall |
-| Holding pressure 10 → 80 MPa | shrinkage falls towards zero, clamp force unchanged |
+| Melt temperature 210 → 260 °C | `m(T)` falls exponentially, so the filling pressure falls |
+| Holding pressure 10 → 80 MPa | shrinkage falls, clamp force rises in proportion once holding sets it |
 | PP versus PS | `n` and `a` differ, so the same geometry needs very different pressure |
 
 ---

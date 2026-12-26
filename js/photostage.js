@@ -290,7 +290,7 @@ export function drawPhotoStage(cv, res, t, st, imgs, ins, view) {
 
   /* --------- corner readouts --------- */
   const Tnow = (st.name === 'FILLING' || st.name === 'PACKING')
-    ? res.T_melt : res.meanTempAt(Math.max(0, t - res.t_fill - res.t_pack));
+    ? res.T_melt : res.meanTempAt(Math.max(0, t - res.t_fill));
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   chip(g, IN.left + 6, 8, 272, 104);
   g.fillStyle = C('--amber'); g.font = '700 16px Inter, sans-serif';

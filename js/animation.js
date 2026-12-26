@@ -177,13 +177,13 @@ export function partAnchor(tag) { return ANCHORS[tag] || null; }
 
 /** Which stage are we in, and how far through it. */
 export function stage(res, t) {
-  const { t_fill, t_pack, t_cool, t_eject } = res;
-  const total = t_fill + t_pack + t_cool + t_eject;
+  const { t_fill, t_pack, t_rest, t_eject } = res;
+  const total = t_fill + t_pack + t_rest + t_eject;
   t = Math.max(0, Math.min(t, total));
   if (t <= t_fill)                   return { name: 'FILLING',  f: t / Math.max(t_fill, 1e-9), total };
   if (t <= t_fill + t_pack)          return { name: 'PACKING',  f: (t - t_fill) / Math.max(t_pack, 1e-9), total };
-  if (t <= t_fill + t_pack + t_cool) return { name: 'COOLING',  f: (t - t_fill - t_pack) / Math.max(t_cool, 1e-9), total };
-  return { name: 'EJECTION', f: (t - t_fill - t_pack - t_cool) / Math.max(t_eject, 1e-9), total };
+  if (t <= t_fill + t_pack + t_rest) return { name: 'COOLING',  f: (t - t_fill - t_pack) / Math.max(t_rest, 1e-9), total };
+  return { name: 'EJECTION', f: (t - t_fill - t_pack - t_rest) / Math.max(t_eject, 1e-9), total };
 }
 
 /** Two plain-English lines for the stage, naming the number it drives. */
@@ -193,7 +193,7 @@ export function narration(res, t) {
   switch (st.name) {
     case 'FILLING':
       return [`The screw strokes forward and pushes melt through the nozzle into the cavity.`,
-        `Pressure climbs as the flow path gets longer - it peaks at <b>${(res.p_gate/1e6).toFixed(1)} MPa</b> the instant the cavity is full, and that peak sets the <b>${res.F_clamp_t.toFixed(1)} t</b> of clamp force the machine has to hold.`];
+        `Pressure climbs as the flow path gets longer - it peaks at <b>${(res.p_gate/1e6).toFixed(1)} MPa</b> the instant the cavity is full, The clamp needs <b>${res.F_clamp_t.toFixed(1)} t</b> to keep all cavities shut, most often because of the holding pressure that follows.`];
     case 'PACKING':
       return [`The cavity is full; now extra melt is fed in under holding pressure.`,
         `This is what pays for the volume the plastic loses as it cools. Raise the holding pressure and predicted shrinkage falls - right now <b>${(res.S_l*100).toFixed(2)}%</b> linear.`];
@@ -265,7 +265,7 @@ function buildMachine(res, st, t, opts) {
   else if (st.name === 'EJECTION') skin = 0.45;
 
   const Tnow = (st.name === 'FILLING' || st.name === 'PACKING')
-    ? T_melt : res.meanTempAt(Math.max(0, t - res.t_fill - res.t_pack));
+    ? T_melt : res.meanTempAt(Math.max(0, t - res.t_fill));
   const hot  = tempColor(Tnow, T_mould, T_melt);
   const cold = mix(tempColor(T_mould, T_mould, T_melt), [214, 228, 246], 0.38);
   const glow = st.name === 'FILLING' || st.name === 'PACKING';

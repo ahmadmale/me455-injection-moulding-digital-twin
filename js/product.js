@@ -185,11 +185,11 @@ export function dress(m, p, code, cav = 1, r = null, S = r ? r.S_l : 0, torn = 0
   const u = m.u; u.uD.value = p.D; u.uT.value = p.T;
   if (p.round) {
     const d = depthMap(p), t = p.thread, g = p.teeth; u.uSz.value.set(p.Rm, p.Rb, p.gx, { cup: 0, cap: 1, gear: 2 }[p.shape]); u.uRv.value.copy(d.v); u.uSdf.value = d.t; u.uTh.value.set(t ? t.x0 : 0, t ? t.pitch : 0, t ? t.h : 0, t ? t.r : 0); u.uThT.value = t ? t.turns : 0; u.uGr.value.set(g ? g[0] : 0, g ? g[1] : 0, g ? g[2] : 0, g ? g[3] : 0); u.uSgn.value = 1;
-    pinsR(p).forEach((q, i) => u.uPn.value[i].set(...q)); u.uTa.value = engraving(p, code, cav, 'out'); u.uTb.value = engraving(p, code, cav, 'in'); u.uTs.value = engraving(p, code, 0, 'side'); u.uMk.value.set(p.T * Math.min(.13, .012 + S * 5), skinShare(r), 0, torn); return;
+    pinsR(p).forEach((q, i) => u.uPn.value[i].set(...q)); u.uTa.value = engraving(p, code, cav, 'out'); u.uTb.value = engraving(p, code, cav, 'in'); u.uTs.value = engraving(p, code, 0, 'side'); u.uMk.value.set(p.T * Math.min(.13, .012 + S * 2.2), skinShare(r), 0, torn); return;
   }
   u.uDisc.value = p.disc ? 1 : 0; u.uSz.value.set(p.H / 2, p.W / 2, p.r, 0); const h = Math.min(p.D * .4, p.D - p.T - .002); u.uRib.value.set(h > .002 && p.ribs ? h : -1, p.T * .3, (p.H / 2 - p.T * 1.02) / 2, p.W / 4);
   u.uHole.value.set(p.hole.y, 0, p.hole.r, 0); pinSpots(p).forEach((q, i) => u.uPn.value[i].set(...q)); u.uTa.value = picture(p, code, cav, false); u.uTb.value = picture(p, code, cav, true);
-  u.uMk.value.set(p.T * Math.min(.13, .012 + S * 5), skinShare(r), 0, torn);
+  u.uMk.value.set(p.T * Math.min(.13, .012 + S * 2.2), skinShare(r), 0, torn);
 }
 /* how much of the wall was already frozen when the cavity was full: it is what makes flow marks and weld lines show */
 export const skinShare = r => r ? Math.min(1, 2 * r.s_f / r.geo.h) : .3;
@@ -216,7 +216,7 @@ function flatTraces(p, r, f) {
   add('flow', 'Flow lines', `Faint ripples in the gloss that follow the melt front away from the gate. They show more when the skin freezes early: here ${pc(skinShare(r))} of the wall was frozen when the mould was full.`, [D, -H * (p.disc ? .3 : .33), W * (p.disc ? .12 : .1)], [1, 0, 0], [.75, .35, .55]);
   if (p.ribs) add('sink', 'Sink marks', `Shallow dips on the show side, exactly behind the ribs. The thicker plastic there shrinks more. They follow the shrinkage, ${(f.S * 100).toFixed(2)} % here: more holding pressure makes them fade.`, [D, p.disc ? -W / 4 : -(H / 2 - T) / 2, -W * .12], [1, 0, 0], [.95, -.5, .62]);
   add('weld', 'Weld line', `The melt split to go round the ${p.ribs ? 'hole' : 'camera opening'} and met again behind it. The two cold fronts did not mix fully, so a fine line is left. It is a weak spot.`, [D, Math.min(H / 2 - T, p.hole.y + p.hole.r + .011), 0], [1, 0, 0], [.55, .45, .36]);
-  add('vent', 'Vent marks', 'Small thin tongues at the end of the flow path, where the air escaped and a little plastic crept into the vents.', [.0007, v[p.disc ? 0 : 2][0] + .001, v[p.disc ? 0 : 2][1]], [0, 1, 0], [2.05, .12, .34]);
+  add('vent', 'Vent marks', 'Small thin tongues at the end of the flow path, where the air escaped and a little plastic crept into the vents. Real vents are only 0.01 to 0.03 mm deep, so these are drawn much thicker.', [.0007, v[p.disc ? 0 : 2][0] + .001, v[p.disc ? 0 : 2][1]], [0, 1, 0], [2.05, .12, .34]);
   add('drag', 'Drag marks', `Fine scratches on the outside of the rim, made as the ${p.noun} slid out of the steel.`, [D * .45, -H * (p.disc ? .1 : .2), W / 2], [0, 0, 1], [.2, 1.4, .46]);
   add('date', 'Date clock', 'An insert in the mould stamps the date: the arrow points to month 12, between the 2 and the 6 for 2026.', [D - T, -.12 * H, 0], [-1, 0, 0], [.45, Math.PI + .2, .36]);
   add('cav', 'Cavity number', `Each cavity stamps its own number, so a bad part can be traced to it. This ${p.noun} is from cavity ${f.cav}. The triangle shows the plastic.`, [D - T, .12 * H, 0], [-1, 0, 0], [.45, Math.PI + .2, .36]);

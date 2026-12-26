@@ -241,7 +241,7 @@ export function interior(M) {
   mesh(cyl('x', .085, -.30, -.18, AX, 0, 32), M.brass, 'nozzle');
   mesh(cyl('x', .017, -.60, .04, AX, 0, 16), M.runny, 'nozzle').castShadow = false;
   R.bore = mesh(cyl('x', .0875, .02, 1.3, AX, 0, 32), M.bore, 'barrel'); R.bore.castShadow = false;
-  const sc = [cyl('x', .052, .16, 1.30, AX, 0, 24), cyl('x', .078, .10, .16, AX, 0, 24), cyl('x', .012, .02, .10, AX, 0, 24, .05)];
+  const sc = [cyl('x', .052, .16, 1.30, AX, 0, 24), cyl('x', .046, .085, .17, AX, 0, 24), cyl('x', .078, .152, .17, AX, 0, 32, .074), cyl('x', .012, .02, .085, AX, 0, 24, .060)];
   const flight = [], N = 13 * 20;
   { /* helical flight */
     const pos = [], idx = [];
@@ -253,8 +253,10 @@ export function interior(M) {
   }
   R.screw = new THREE.Group(); R.screw.position.set(0, AX, 0); g.add(R.screw);
   const scm = mesh([...sc, ...flight], M.screw, 'screw', R.screw); scm.geometry.translate(0, -AX, 0);
+  /* check valve: a loose ring behind the tip. Pushed back on its seat it seals, carried forward it lets melt past */
+  { const r = [[.052, 0], [.0835, 0], [.0835, .036], [.052, .036], [.052, 0]].map(q => new THREE.Vector2(...q)), l = new THREE.LatheGeometry(r, 40); l.rotateZ(-Math.PI / 2); R.check = mesh(l, M.ring, 'check', R.screw); R.check.position.x = .114; }
   R.cushion = mesh(cyl('x', .084, 0, 1, AX, 0, 28), M.runny, 'cushion'); R.cushion.castShadow = false;
-  R.xrayOnly = [scm, R.cushion, R.bore, ...insides(M, mesh)];
+  R.xrayOnly = [scm, R.check, R.cushion, R.bore, ...insides(M, mesh)];
 
   /* the moulded parts, the pockets they are made in and the feed system;
      rebuilt whenever the product or the number of cavities changes */
@@ -356,6 +358,8 @@ export function pose(R, s) {
   R.rod.position.x = -3.46; R.rod.scale.x = Math.max(.05, cx + 3.46);
   const e = .085 * s.eject, far = R.p.travel * s.eject; R.pins.position.x = e; R.plate.position.x = e; if (R.ring) R.ring.position.x = Math.min(e, far);
   if (R.spin.length) { const a = 2 * Math.PI * far / R.p.thread.pitch; R.spin.forEach(m => { m.rotation.x = a; }); R.rack.position.y = -((a * .056 + .2) % .4) + .2; }
+  if (R.lastX !== undefined && Math.abs(s.screwX - R.lastX) > 1e-6) R.shut = s.screwX < R.lastX; R.lastX = s.screwX;
+  R.check.position.x += ((R.shut ? .114 : .088) - R.check.position.x) * .35;      /* shut while the screw pushes, open while it loads */
   R.screw.position.x = s.screwX; R.screw.rotation.x = s.turn;
   R.cushion.position.x = .03; R.cushion.scale.x = Math.max(.001, s.screwX + .06);
 

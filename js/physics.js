@@ -137,7 +137,8 @@ export function reach(res, p_max) {
    4. COOLING  (ME455 Ch.6 - 1-D slab, full wall thickness h)
 
        t_cool = h^2/(pi^2 alpha) * ln[ (8/pi^2) (T_M - T_W)/(T_D - T_W) ]
-       Tbar(t) = T_W + (8/pi^2)(T_M - T_W) exp(-pi^2 alpha t / h^2)
+       Tbar(t) = T_W + (T_M - T_W) * sum 8/(k^2 pi^2) exp(-k^2 pi^2 alpha t / h^2),  k = 1, 3, 5 ...
+       The clock starts at the end of filling. t_cool keeps the first term, as in the course.
 
    NOTE: the course convention uses the FULL wall thickness h with the
    8/pi^2 pre-factor. Some textbook printings use half-thickness with
@@ -151,29 +152,36 @@ export function coolingTime(mat, h, T_melt, T_mould, T_eject) {
   return { t_cool: t, valid: true };
 }
 export function meanTemperature(mat, h, T_melt, T_mould, t) {
-  return T_mould + (8 / (Math.PI * Math.PI)) * (T_melt - T_mould) *
-         Math.exp(-Math.PI * Math.PI * mat.alpha * t / (h * h));
+  const b = Math.PI * Math.PI * mat.alpha * Math.max(t, 0) / (h * h); let s = 0;
+  for (let k = 1; k < 80; k += 2) s += 8 / (k * k * Math.PI * Math.PI) * Math.exp(-k * k * b);
+  return T_mould + (T_melt - T_mould) * (b < 1e-4 ? 1 - 4 * Math.sqrt(b / Math.PI ** 3) : s);
 }
 
 /* ---------------------------------------------------------------------
    5. CYCLE  (ME455 Ch.6)
-       t_cycle = t_close + t_fill + t_pack + t_cool + t_eject
-       shots/h = 3600 * n_cav / t_cycle
+       t_cycle = t_close + t_fill + t_set + t_eject
+       t_set   = max(t_cool, t_pack + t_rec)
+       t_rec   = V_shot / plasticating rate       (screw recovery)
+       parts/h = 3600 * n_cav / t_cycle
+
+   Cooling is counted from the end of filling. Holding and screw recovery run
+   inside it and only set the cycle when together they take longer.
    --------------------------------------------------------------------- */
 export function cycle(p) {
-  const t_cycle = p.t_close + p.t_fill + p.t_pack + p.t_cool + p.t_eject;
-  return { t_cycle, shotsPerHour: 3600 * p.n_cav / t_cycle };
+  const t_set = Math.max(p.t_cool, p.t_pack + p.t_rec), t_cycle = p.t_close + p.t_fill + t_set + p.t_eject;
+  return { t_set, t_rest: t_set - p.t_pack, t_cycle, limit: p.t_cool >= p.t_pack + p.t_rec ? 'cooling' : 'screw', shotsPerHour: 3600 * p.n_cav / t_cycle };
 }
 
 /* ---------------------------------------------------------------------
    6. SHRINKAGE  (ME455 Ch.6c - simplified PvT)
 
    Linearised two-branch specific volume at ambient pressure:
-       v(T) = v25 + beta_s (T-25)                       T <= T_t
-       v(T) = v25 + beta_s (T_t-25) + dv_t + beta_m (T-T_t)   T > T_t
+       v(T) = v25 + beta_s (T-25)                       T < T_t
+       v(T) = v25 + beta_s (T_t-25) + dv_t + beta_m (T-T_t)   T >= T_t
 
    Volumetric shrinkage = free thermal contraction from the no-flow
-   temperature down to 25 degC, less the volume packed in by the holding
+   temperature, still as a melt, down to 25 degC (so for PP and PE it includes the
+   step dv_t where the crystals form), less the volume packed in by the holding
    pressure (linear compressibility):
 
        S_v = [v(T_nf) - v(25)]/v(T_nf) - kappa * p_hold
@@ -184,7 +192,7 @@ export function cycle(p) {
    temperature -> more shrinkage) without a full Tait fit.
    --------------------------------------------------------------------- */
 export function specificVolume(mat, T) {
-  if (T <= mat.T_t) return mat.v25 + mat.beta_s * (T - 25);
+  if (T < mat.T_t) return mat.v25 + mat.beta_s * (T - 25);
   return mat.v25 + mat.beta_s * (mat.T_t - 25) + mat.dv_t + mat.beta_m * (T - mat.T_t);
 }
 export function shrinkage(mat, p_hold) {
@@ -219,17 +227,16 @@ export function residualStress(mat, h, T_nf, T_mould) {
    Assembles the four-stage trace shown on every cavity-pressure plot:
      filling   0 -> t_fill          p rises to p_gate  (constant Q)
      switchover                     step to p_hold
-     packing   -> t_fill+t_pack     p held, slight decay
-     cooling   -> gate seal         exponential decay to ambient
+     packing   -> t_fill+t_pack     p held, slow decay
+     gate frozen -> t_fill+t_set    exponential decay to ambient
    The SHAPE of the packing decay is schematic; the LEVELS (p_gate,
-   p_hold) and the TIMES (t_fill, t_pack, t_cool) are calculated.
+   p_hold) and the TIMES (t_fill, t_pack, t_set) are calculated.
    --------------------------------------------------------------------- */
 export function pressureTrace(res, nPoints = 420) {
-  const { t_fill, t_pack, t_cool, p_hold } = res;
-  const t_end = t_fill + t_pack + t_cool;
+  const { t_fill, t_pack, t_rest, p_hold } = res;
+  const t_end = t_fill + t_pack + t_rest;
   const pts = [];
-  const sealFrac = 0.45;                       // gate seals partway into cooling
-  const tau = Math.max(t_cool * sealFrac / 3, 1e-3);
+  const tau = Math.max(t_rest / 4, 1e-3);     // near zero when the mould opens
   for (let i = 0; i < nPoints; i++) {
     const t = t_end * i / (nPoints - 1);
     let p, phase;
@@ -238,11 +245,11 @@ export function pressureTrace(res, nPoints = 420) {
       phase = PHASE.FILL;
     } else if (t <= t_fill + t_pack) {
       const x = (t - t_fill) / Math.max(t_pack, 1e-9);
-      p = p_hold * (1 - 0.08 * x);
+      p = p_hold * (1 - 0.2 * x);
       phase = PHASE.PACK;
     } else {
       const x = t - t_fill - t_pack;
-      p = p_hold * 0.92 * Math.exp(-x / tau);
+      p = p_hold * 0.8 * Math.exp(-x / tau);
       phase = PHASE.COOL;
     }
     pts.push({ t, p: Math.max(p, 0), phase });
@@ -254,9 +261,11 @@ export function pressureTrace(res, nPoints = 420) {
    9. PROCESS WINDOW CHECKS
    Flags that turn the numbers into engineering judgement.
    --------------------------------------------------------------------- */
+/* upper end of the usual linear shrinkage (Ch.6c): amorphous 0.4-0.8 %, semicrystalline 1-3 % */
+export const shrinkLimit = mat => mat.dv_t > 0 ? 0.03 : 0.008;
 export function checks(res) {
   const out = [];
-  const { mat, geo, T_melt, T_mould, p_gate, F_clamp_t, t_cool, gammadot_w, S_l, machine } = res;
+  const { mat, geo, T_melt, T_mould, p_gate, F_clamp_t, gammadot_w, S_l, machine } = res;
 
   if (T_melt < mat.T_melt_range[0])
     out.push({ level: 'bad', msg: `Melt temperature below the recommended window (${mat.T_melt_range[0]}-${mat.T_melt_range[1]} degC): risk of short shot and high filling pressure.` });
@@ -281,7 +290,10 @@ export function checks(res) {
   if (gammadot_w > 1e5)
     out.push({ level: 'warn', msg: 'Wall shear rate above 1e5 1/s: risk of shear heating and melt fracture at the gate.' });
 
-  if (S_l > 0.02)
+  if (res.limit === 'screw')
+    out.push({ level: 'warn', msg: `Holding plus screw recovery (${(res.t_pack + res.t_rec).toFixed(1)} s) take longer than cooling (${res.t_cool.toFixed(1)} s), so they set the cycle. Shorten the holding time or use a faster screw.` });
+
+  if (S_l > shrinkLimit(mat))
     out.push({ level: 'warn', msg: `Predicted linear shrinkage ${(S_l * 100).toFixed(2)}%: raise the holding pressure or the part will be undersized and may warp.` });
 
   if (geo.h > 0.006)
@@ -301,16 +313,21 @@ export function solve(input) {
   const T_eject = input.T_eject ?? mat.T_eject;
   const c = coolingTime(mat, geo.h, T_melt, T_mould, T_eject);
   const t_cool = c.valid ? c.t_cool : 0;
-  const cy = cycle({ t_close, t_fill, t_pack, t_cool, t_eject, n_cav });
+  const V_shot = f.V * n_cav, t_rec = V_shot / ((machine && machine.plast) || 30e-6);
+  const cy = cycle({ t_close, t_fill, t_pack, t_cool, t_rec, t_eject, n_cav });
+  /* the mould must stay shut against the mean cavity pressure on all cavities, at the end of
+     filling and during holding (Ch.6, F = mean cavity pressure x projected area) */
+  const F_fill = n_cav * f.F_clamp, F_hold = n_cav * p_hold * f.A_proj;
   const sh = shrinkage(mat, p_hold);
   const rs = residualStress(mat, geo.h, mat.T_nf, T_mould);
 
   const res = {
     ...input, ...f,
     T_eject, t_cool, coolingValid: c.valid,
-    t_cycle: cy.t_cycle, shotsPerHour: cy.shotsPerHour,
-    F_clamp_t: f.F_clamp / 9810,                 // kN -> tonne-force (1 tf = 9.81 kN)
-    V_shot: f.V * n_cav,
+    t_rec, t_set: cy.t_set, t_rest: cy.t_rest, limit: cy.limit, t_cycle: cy.t_cycle, shotsPerHour: cy.shotsPerHour,
+    T_out: meanTemperature(mat, geo.h, T_melt, T_mould, cy.t_set),
+    F_fill_t: F_fill / 9810, F_hold_t: F_hold / 9810, F_clamp_t: Math.max(F_fill, F_hold) / 9810,   // N -> tonne-force (1 tf = 9.81 kN)
+    V_shot,
     m_shot: f.V * n_cav * mat.rho_melt,
     S_v: sh.S_v, S_l: sh.S_l, shrinkDetail: sh,
     residual: rs,
