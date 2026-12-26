@@ -197,7 +197,7 @@ function applyPreset(p) {
 
 function snapshot() {
   const r = solveNow();
-  return { label: `${r.key} · h=${(r.geo.h*1000).toFixed(1)}mm · T_M=${r.T_melt}°C · t_fill=${r.t_fill}s · p_hold=${(r.p_hold/1e6).toFixed(0)}MPa`, r };
+  return { label: `${r.key}, wall ${(r.geo.h*1000).toFixed(1)} mm, melt ${r.T_melt} °C, mould ${r.T_mould} °C, filling ${r.t_fill} s, holding ${(r.p_hold/1e6).toFixed(0)} MPa for ${r.t_pack} s`, r };
 }
 
 function loop(ts) {
@@ -292,7 +292,9 @@ function renderTiles(r) {
   const pNow = traceAt(r, tNow);
   $('tiles').innerHTML =
     tile('Cavity pressure (live)', (pNow/1e6).toFixed(1), 'MPa', 'sensor') +
+    tile('Polymer temperature (live)', tempAt(r, tNow).toFixed(0), '°C', 'sensor') +
     tile('Peak filling pressure', (r.p_gate/1e6).toFixed(1), 'MPa') +
+    tile('Filling time', r.t_fill.toFixed(2), 's') +
     tile('Clamp force', r.F_clamp_t.toFixed(1), 't') +
     tile('Cooling time', r.coolingValid ? r.t_cool.toFixed(2) : '—', 's') +
     tile('Cycle time', r.t_cycle.toFixed(2), 's') +
@@ -303,6 +305,8 @@ function renderTiles(r) {
     tile('Linear shrinkage', (r.S_l*100).toFixed(2), '%');
 }
 
+/* mean temperature of the plastic now: melt temperature while filling, then the cooling solution */
+const tempAt = (r, t) => t <= r.t_fill ? r.T_melt : r.meanTempAt(Math.min(t - r.t_fill, r.t_set));
 function traceAt(r, t) {
   const pts = r.trace.pts;
   if (t >= r.trace.t_end) return 0;
