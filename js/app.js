@@ -250,6 +250,7 @@ function renderSlow() {
 
 /* ------------------------------------------------------------------ */
 function render() {
+  if (!DB) return;                      // a picture can finish loading before the material data
   const r = solveNow();
   const T = totalTime(r);
   tNow = Math.min(tNow, T);
