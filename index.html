@@ -29,12 +29,14 @@
   <span class="keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>E</kbd> use <kbd>C</kbd> cut open <button id="lookBtn">lock mouse</button></span>
 </div>
 <div id="stick"><div id="knob"></div></div>
+<svg id="lines" aria-hidden="true"></svg><div id="tags"></div>
 <div id="toast" role="status"></div>
 
 <aside id="card">
   <button id="cClose" aria-label="Close">Close</button>
   <div class="cg" id="cGroup"></div><h2 id="cName"></h2>
   <div id="cVerdict" hidden></div><p id="cWhat"></p>
+  <div id="cTraces" hidden><div class="th">Marks from the mould<button id="cNames">Hide names</button></div><div id="cChips"></div><p id="cTell" hidden></p></div>
   <div class="openit"><div class="nav"><button id="cOpen" class="on">Open it</button><button id="cTake">Take it out and turn it</button></div>
     <label for="cCut">How far it is cut open</label><input type="range" id="cCut" min="0" max="100" value="0">
     <div class="seg" id="cModes" hidden><button id="mTemp">Temperature</button><button id="mStress">Stress</button><button id="mPlain">Plain</button></div>

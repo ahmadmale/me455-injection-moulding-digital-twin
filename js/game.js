@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import * as P from './physics.js';
 import { PART_BY_ID, PARTS } from './animation.js';
 import { pose, AX, STROKE, X0 } from './machine.js';
-import { plastic, dress, warm } from './product.js';
+import { plastic, dress, warm, traces } from './product.js';
 import { Cut, cutTwin, Faces, CAP_LAYER } from './cut.js';
 import { HALL, BLOCKERS, loadTextures, buildHall, Floor, buildProps, buildMachines, crateGeo } from './world.js';
 
@@ -78,7 +78,7 @@ function labels() {
 /* what the settings do to the part itself */
 const shortOf = r => r.p_gate > 180e6 ? Math.pow(180e6 / r.p_gate, r.geo.type === 'disc' ? 1 / (1 - r.mat.n) : 1) : 1;
 const flashOf = r => r.F_clamp_t > r.machine.tonnage;
-const build = r => ME.R.setProduct(r.geo, r.n_cav, r.key, flashOf(r));
+const build = r => { ME.R.res = r; ME.R.parts.forEach((m, i) => { if (ME.R.p && ME.R.p.at[i]) dress(m.material, ME.R.p, r.key, i + 1, r); }); ME.R.setProduct(r.geo, r.n_cav, r.key, flashOf(r)); };
 
 /* ------------------------------------------------------------ the cycle */
 const sim = { run: false, t: 0, shots: 0, made: 0, stage: 'IDLE', f: 0, door: 0, doorTo: 0, speed: 1, belt: 1, released: false, turn: 0, once: false, mode: 'auto' };
@@ -108,9 +108,9 @@ function release(r, q = {}) {
   const R = ME.R, S = q.S ?? r.S_l, T = q.T ?? r.meanTempAt(r.t_cool), fill = Math.min(q.fill ?? 1, shortOf(r)); let lane = 0;
   R.parts.forEach(p => {
     if (!p.visible) return; p.updateWorldMatrix(true, false); const u = p.material.u, mt = plastic(FREE);
-    dress(mt, R.p, r.key); mt.u.uSgn.value = u.uSgn.value; mt.u.uFill.value = u.uFill.value; mt.u.uTau.value = 9;
+    dress(mt, R.p, r.key, p.userData.cav, r, S, 1); mt.u.uSgn.value = u.uSgn.value; mt.u.uFill.value = u.uFill.value; mt.u.uTau.value = 9;
     const m = new THREE.Mesh(p.geometry, mt); m.castShadow = m.receiveShadow = true; m.position.setFromMatrixPosition(p.matrixWorld); m.userData.part = 'made'; scene.add(m);
-    const f = { m, v: new THREE.Vector3(.2, 0, 0), a: 0, st: 0, p: R.p, r, T, S, fill, color: color.clone(), no: ++sim.made, age: 0, lane: (lane++ - (R.p.n - 1) / 2) * Math.max(.1, R.p.W * .62), hot: clamp((T - 25) / 230, 0, 1) }; f.verdict = verdict(r, { fill, flash: flashOf(r), T, S }); warm(mt, f.color, f.hot); m.userData.free = f; free.push(f);
+    const f = { m, v: new THREE.Vector3(.2, 0, 0), a: 0, st: 0, p: R.p, r, T, S, fill, color: color.clone(), cav: p.userData.cav, dir: u.uSgn.value, flashed: flashOf(r), no: ++sim.made, age: 0, lane: (lane++ - (R.p.n - 1) / 2) * Math.max(.1, R.p.W * .62), hot: clamp((T - 25) / 230, 0, 1) }; f.verdict = verdict(r, { fill, flash: flashOf(r), T, S }); warm(mt, f.color, f.hot); m.userData.free = f; free.push(f);
   });
   if (lane && R.sprue.visible) { const m = new THREE.Mesh(R.sprue.geometry, scrap); R.sprue.updateWorldMatrix(true, false); m.position.setFromMatrixPosition(R.sprue.matrixWorld); scene.add(m); free.push({ m, st: 9, v: new THREE.Vector3(.15, 0, 0) }); }
   parts.n++; if (watch) { watch.f = free.filter(x => x.no)[free.filter(x => x.no).length - 1]; watch.t = 0; }
@@ -224,7 +224,7 @@ function screen(r, Tn, now) {
 /* ------------------------------------------------------------ the visitor */
 const EYE = 1.68, me = { x: 1.9, z: 6.6, yaw: .2, pitch: -.045, yT: .2, pT: -.045, bob: 0, vx: 0, vz: 0 };
 const keys = new Set(); let locked = false, drag = null, entered = false, mouse = null, focus = null, panel = false;
-const look = (dx, dy, k = .0023) => { if (held) { held.ry += dx * k * -2.2; held.rx = clamp(held.rx - dy * k * 2.2, -1.5, 1.5); held.spin = 0; held.turn = undefined; return; } if (focus) { focus.oy = clamp(focus.oy - dx * k, -1.2, 1.2); focus.op = clamp(focus.op + dy * k, -.5, .8); return; } me.yT -= dx * k; me.pT = clamp(me.pT - dy * k, -1.35, 1.35); };
+const look = (dx, dy, k = .0023) => { if (held) { held.ry += dx * k * -2.2; held.rx = clamp(held.rx - dy * k * 2.2, -3.1, 3.1); held.spin = 0; held.turn = undefined; held.aim = null; return; } if (focus) { focus.oy = clamp(focus.oy - dx * k, -1.2, 1.2); focus.op = clamp(focus.op + dy * k, -.5, .8); return; } me.yT -= dx * k; me.pT = clamp(me.pT - dy * k, -1.35, 1.35); };
 /* Two ways to look, no button held in either. If the browser lets the page capture the
    mouse, it works like any first-person game. If not (some embedded pages forbid it), the
    view follows the visible cursor: sideways movement turns you, height sets how far up or
@@ -341,16 +341,16 @@ const dim = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMat
 const handLamp = new THREE.PointLight(0xffffff, 0, 1.2, 1); scene.add(handLamp);
 const HOLD = new Cut(), HB = new THREE.Box3(), HV = new THREE.Vector3(), HQ = new THREE.Quaternion();
 function hand(g, size, o) {
-  scene.add(g); held = { g, k: .108 / size, cut: 0, to: 0, rx: o.rx ?? .35, ry: o.ry ?? 0, base: o.base || new THREE.Quaternion(), spin: 1, zoom: 1, half: o.half, b: 0, ...o };
-  handLamp.intensity = .55; document.body.classList.add('focus'); $('card').classList.add('on'); $('cCut').value = 0; $('cOpen').textContent = 'Open it'; $('cOpen').classList.add('on'); $('cTip').textContent = 'Drag to turn it any way you like, scroll to bring it closer.'; if (document.pointerLockElement) document.exitPointerLock(); setHover(null);
+  scene.add(g); held = { g, k: .108 / size, cut: 0, to: 0, rx: o.rx ?? .35, ry: o.ry ?? 0, p: 0, pan: new THREE.Vector3(), base: o.base || new THREE.Quaternion(), spin: 1, zoom: 1, half: o.half, b: 0, ...o };
+  handLamp.intensity = 1.5; document.body.classList.add('focus'); $('card').classList.add('on'); $('cCut').value = 0; $('cOpen').textContent = 'Open it'; $('cOpen').classList.add('on'); $('cTip').textContent = 'Drag to turn it any way you like, scroll to bring it closer.'; if (document.pointerLockElement) document.exitPointerLock(); setHover(null);
 }
 function hold(f) {                                           /* a finished part */
   if (!f || !f.no) return; const w = watch; if (held) letGo(); if (focus && !w) { focus = null; $('card').classList.remove('on'); } endWatch(true); if (cutTo !== null) cutIt(null);
-  const mt = plastic(HOLD); dress(mt, f.p, f.r.key); Object.assign(mt.u.uSgn, { value: f.m.material.u.uSgn.value }); mt.u.uFill.value = f.m.material.u.uFill.value; warm(mt, f.color, 0);
+  const mt = plastic(HOLD); dress(mt, f.p, f.r.key, f.cav, f.r, f.S, 1); Object.assign(mt.u.uSgn, { value: f.m.material.u.uSgn.value }); mt.u.uFill.value = f.m.material.u.uFill.value; warm(mt, f.color, 0); mt.envMapIntensity = .55; mt.color.multiplyScalar(.82);
   const g = new THREE.Group(), m = new THREE.Mesh(f.m.geometry, mt); m.position.x = -f.p.D / 2; g.add(m); f.held = true; f.m.visible = false;
-  hand(g, Math.max(f.p.H, f.p.W) / 2 * 1.08, { f, m, half: f.p.W / 2, base: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0)), rx: .3, ry: -.5, axis: new THREE.Vector3(0, 0, 1) });
-  $('card').dataset.id = 'made'; $('cGroup').textContent = 'Made by your machine'; $('cName').textContent = `Part no. ${f.no}`; $('cWhat').textContent = `A ${f.r.mat.name} container lid, straight out of the mould. Turn it over to see the ribs, the gate mark and the round marks left by the ejector pins.`;
-  $('cVerdict').hidden = false; $('cVerdict').innerHTML = f.verdict.map(([l, t]) => `<span class="${l}">${t}</span>`).join(''); $('cTake').hidden = false; $('cTake').textContent = 'Put it back'; $('cModes').hidden = false; $('cStep').hidden = true; mode(1); figs();
+  hand(g, Math.max(f.p.H, f.p.W) / 2 * 1.08, { f, m, half: f.p.W / 2, base: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(f.dir < 0 ? Math.PI : 0, 0, 0))), rx: .35, ry: -.35, spin: 0, axis: new THREE.Vector3(0, 0, f.dir) });
+  $('card').dataset.id = 'made'; $('cGroup').textContent = 'Made by your machine'; $('cName').textContent = `Part no. ${f.no}`; $('cWhat').textContent = `A ${f.r.mat.name} container lid. Tap a mark to see where it is and what made it.`;
+  tagUp(f); $('cVerdict').hidden = false; $('cVerdict').innerHTML = f.verdict.map(([l, t]) => `<span class="${l}">${t}</span>`).join(''); $('cTake').hidden = false; $('cTake').textContent = 'Put it back'; $('cModes').hidden = false; $('cStep').hidden = true; mode(1); figs();
 }
 function takeOut() {                                         /* a machine component, on its own */
   if (held) { const id = held.id; letGo(); if (id && focus) { $('cTake').textContent = 'Take it out and turn it'; $('cTip').textContent = TIP; cutIt(null); } else closeCard(); return; }
@@ -361,7 +361,7 @@ function takeOut() {                                         /* a machine compon
   HB.makeEmpty(); const q = new THREE.Box3(); list.forEach(o => { q.setFromObject(o); HB.union(q); }); HB.getCenter(HV); const c = HV.clone(), size = HB.getSize(new THREE.Vector3());
   const caps = [];
   for (const o of list) {
-    let mt, opt = null; if (want === 'melt') { mt = plastic(HOLD); dress(mt, ME.R.p, cached.key); const a = o.material.u, b = mt.u; b.uTau.value = a.uTau.value; b.uFill.value = a.uFill.value; b.uSgn.value = a.uSgn.value; mt.color.copy(o.material.color); mt.emissive.copy(o.material.emissive); mt.emissiveIntensity = o.material.emissiveIntensity; }
+    let mt, opt = null; if (want === 'melt') { mt = plastic(HOLD); dress(mt, ME.R.p, cached.key, 1, cached); const a = o.material.u, b = mt.u; b.uTau.value = a.uTau.value; b.uFill.value = a.uFill.value; b.uSgn.value = a.uSgn.value; mt.color.copy(o.material.color); mt.emissive.copy(o.material.emissive); mt.emissiveIntensity = o.material.emissiveIntensity; }
     else { const src = o.userData.m0 || o.material, c = ME.capOf.get(src); mt = cutTwin(src, HOLD); if (!(c && c.open) && !o.userData.inst) opt = [src, c && !c.never ? c : { cap: 0xc9ced3, lvl: 3 }]; }
     let m; if (o.userData.inst) { m = new THREE.InstancedMesh(o.geometry, mt, o.count); m.instanceMatrix = o.instanceMatrix; m.frustumCulled = false; } else m = new THREE.Mesh(o.geometry, mt);
     o.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.position.sub(c); g.add(m); if (opt) caps.push([m, ...opt]);
@@ -369,13 +369,43 @@ function takeOut() {                                         /* a machine compon
   const fc = new Faces(HOLD, g), R2 = size.length() * .6; fc.show(caps, [-R2, R2, -R2, R2], c);
   hand(g, size.length() / 2 * .92, { id, half: size.z / 2, rx: .3, ry: want === 'melt' ? -1.0 : .5, axis: new THREE.Vector3(0, 0, 1), fc }); $('cTake').textContent = 'Put it back'; $('cCut').value = 0;
 }
-function letGo() { if (!held) return; const h = held; held = null; handLamp.intensity = 0; dim.visible = false; scene.remove(h.g); if (h.fc) h.fc.dispose(); h.g.traverse(o => { if (o.isMesh) o.material.dispose(); }); if (h.f) { h.f.held = false; h.f.m.visible = true; } }
+function letGo() { if (!held) return; const h = held; held = null; handLamp.intensity = 0; dim.visible = false; scene.remove(h.g); tagDown(); if (h.fc) h.fc.dispose(); h.g.traverse(o => { if (o.isMesh) o.material.dispose(); }); if (h.f) { h.f.held = false; h.f.m.visible = true; } }
 function carry(dt) {
-  const h = held; h.b = Math.min(1, h.b + dt * 3); h.cut += clamp(h.to - h.cut, -dt * 1.3, dt * 1.3); if (h.turn !== undefined) { h.spin = 0; const T = Math.PI * 2, d = ((h.turn - h.ry + Math.PI) % T + T) % T - Math.PI; h.ry += d * (1 - Math.exp(-dt * 5)); h.rx += (.3 - h.rx) * (1 - Math.exp(-dt * 5)); } else if (h.spin) h.ry += dt * .35;
-  dim.visible = true; dim.material.opacity = .62 * h.b; dim.quaternion.copy(camera.quaternion); dim.position.set(0, 0, -(.27 * h.zoom + .125)).applyQuaternion(camera.quaternion).add(camera.position);
-  handLamp.position.copy(camera.position); handLamp.position.y += .25; handLamp.position.x -= .12;
-  const s = h.k * ease(h.b), d = .27 * h.zoom; h.g.scale.setScalar(Math.max(1e-4, s)); HQ.setFromEuler(new THREE.Euler(h.rx, h.ry, 0, 'XYZ')); h.g.quaternion.copy(camera.quaternion).multiply(HQ).multiply(h.base); h.g.position.set(0, W < 720 && !focus ? .075 : -.004, -d).applyQuaternion(camera.quaternion).add(camera.position); h.g.updateMatrixWorld(true);
-  HV.copy(h.axis).applyQuaternion(h.g.quaternion).negate(); const at = h.cut <= 0 ? 9 : (h.half * (1 - 2 * h.cut) + .0011) * s; HOLD.set(HV, at - HV.dot(h.g.position)); if (h.fc) h.fc.at(h.cut <= 0 ? h.half * 3 : h.half * (1 - 2 * h.cut) + .0011);
+  const h = held; h.b = Math.min(1, h.b + dt * 3); h.cut += clamp(h.to - h.cut, -dt * 1.3, dt * 1.3); if (h.aim) { const k = 1 - Math.exp(-dt * 5), T = Math.PI * 2, d = ((h.aim[1] - h.ry + Math.PI) % T + T) % T - Math.PI; h.ry += d * k; h.rx += (h.aim[0] - h.rx) * k; h.zoom += (h.aim[2] - h.zoom) * k; } else if (h.turn !== undefined) { h.spin = 0; const T = Math.PI * 2, d = ((h.turn - h.ry + Math.PI) % T + T) % T - Math.PI; h.ry += d * (1 - Math.exp(-dt * 5)); h.rx += (.3 - h.rx) * (1 - Math.exp(-dt * 5)); } else if (h.spin) h.ry += dt * .35;
+  dim.visible = true; dim.material.opacity = .62 * h.b; dim.quaternion.copy(camera.quaternion); dim.position.set(0, 0, -(.27 * h.zoom + .125 + .13 * h.p)).applyQuaternion(camera.quaternion).add(camera.position);
+  handLamp.position.set(-.36, .27, -.20).applyQuaternion(camera.quaternion).add(camera.position);
+  const s = h.k * ease(h.b), d = .27 * h.zoom; h.g.scale.setScalar(Math.max(1e-4, s)); HQ.setFromEuler(new THREE.Euler(h.rx, h.ry, 0, 'XYZ')); h.g.quaternion.copy(camera.quaternion).multiply(HQ).multiply(h.base); h.g.position.set(W >= 720 && !focus ? -.278 * d * Math.min(1.25, W / H / 1.8) : 0, W < 720 && !focus ? .33 * d : -.015 * d, -d).applyQuaternion(camera.quaternion).add(camera.position);
+  /* a mark is lit so that the lamp just misses being mirrored into the eye: that is how you find them on a real part */
+  const on = h.sel && h.tags.find(t => t.id === h.sel), kp = 1 - Math.exp(-dt * 5); h.p += ((on ? 1 : 0) - h.p) * kp; if (on) h.pan.lerp(tv.set(on.at[0] - h.f.p.D / 2, h.f.dir * on.at[1], h.f.dir * on.at[2]), h.p < .1 ? 1 : kp); if (h.p > .001) h.g.position.sub(tv.copy(h.pan).multiplyScalar(s * h.p * .92).applyQuaternion(h.g.quaternion)); h.g.updateMatrixWorld(true);
+  if (on) { const s = h.f.dir, at = h.m.localToWorld(new THREE.Vector3(on.at[0], s * on.at[1], s * on.at[2])), n = new THREE.Vector3(on.n[0], s * on.n[1], s * on.n[2]).transformDirection(h.m.matrixWorld), v = camera.position.clone().sub(at).normalize(), t = new THREE.Vector3(on.n[1] ? 1 : 0, on.n[1] ? 0 : s, 0).transformDirection(h.m.matrixWorld); handLamp.position.lerp(at.addScaledVector(n, .6 * n.dot(v)).addScaledVector(v, -.3).addScaledVector(t, on.id === 'sink' ? .07 : .17), h.p); }
+  handLamp.intensity = 1.5 - 1.08 * h.p;
+  HV.copy(h.axis).applyQuaternion(h.g.quaternion).negate(); const at = h.cut <= 0 ? 9 : (h.half * (1 - 2 * h.cut) + .0011) * s; HOLD.set(HV, at - HV.dot(h.g.position)); if (h.fc) h.fc.at(h.cut <= 0 ? h.half * 3 : h.half * (1 - 2 * h.cut) + .0011); if (h.tags) tagMove(dt);
+}
+/* names of the marks, tied to the part with a thin line */
+let names = true;
+function tagUp(f) {
+  tagDown(); held.tags = traces(f.p, f.r, f).map(t => { const el = document.createElement('button'); el.className = 'tag'; el.textContent = t.name; el.onclick = () => pick(t.id); $('tags').append(el); const ln = document.createElementNS('http://www.w3.org/2000/svg', 'g'); ln.innerHTML = '<path/><circle r="4"/>'; $('lines').append(ln); return { ...t, el, ln, y: null }; });
+  $('cTraces').hidden = false; $('cChips').innerHTML = held.tags.map(t => `<button data-t="${t.id}">${t.name}</button>`).join(''); $('cChips').querySelectorAll('button').forEach(b => { b.onclick = () => pick(b.dataset.t); }); $('cTell').hidden = true; $('cNames').textContent = names ? 'Hide names' : 'Show names';
+}
+function tagDown() { $('tags').replaceChildren(); $('lines').replaceChildren(); $('cTraces').hidden = true; }
+function pick(id) {
+  const h = held; if (!h || !h.tags) return; const t = h.tags.find(x => x.id === id), on = h.sel !== id; h.sel = on ? id : null; h.spin = 0; h.turn = undefined; h.aim = on ? t.aim : [.35, -.35, 1];
+  if (on && h.to) { h.to = 0; $('cCut').value = 0; $('cOpen').textContent = 'Open it'; $('cOpen').classList.add('on'); }
+  $('cChips').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === h.sel)); $('cTell').hidden = !on; if (on) $('cTell').textContent = t.what;
+}
+const TV = new THREE.Vector3(), TN = new THREE.Vector3(), TC = new THREE.Vector3();
+function tagMove(dt) {
+  const h = held, m = h.m, s = h.f.dir, show = [], small = W < 720; TC.setFromMatrixPosition(h.g.matrixWorld).project(camera); const cx = (TC.x + 1) * W / 2, cy = (1 - TC.y) * H / 2, R = h.k / h.zoom / .27 * H / 2 / Math.tan(camera.fov * Math.PI / 360) * h.f.p.W * .62;
+  for (const t of h.tags) {
+    TV.set(t.at[0], s * t.at[1], s * t.at[2]).applyMatrix4(m.matrixWorld); TN.set(t.n[0], s * t.n[1], s * t.n[2]).transformDirection(m.matrixWorld); const f = TN.dot(tv.copy(camera.position).sub(TV).normalize()), cutOff = h.cut > 0 && HOLD.plane.distanceToPoint(TV) < 0;
+    TV.project(camera); t.x = (TV.x + 1) * W / 2; t.py = (1 - TV.y) * H / 2; const on = h.b > .9 && !cutOff && (h.sel ? h.sel === t.id : names && !small && f > .22); t.el.classList.toggle('on', on); t.el.classList.toggle('sel', h.sel === t.id); t.ln.style.display = on ? '' : 'none'; if (on) show.push(t); else t.y = null;
+  }
+  /* two columns, in the order in which the marks lie, never on top of each other */
+  const right = W > 720 ? W - 372 : W, top = small ? 84 : 176, foot = small ? H * .44 : H - 74; for (const side of [-1, 1]) {
+    const l = show.filter(t => (t.side ??= t.x < cx ? -1 : 1) === side || (Math.abs(t.x - cx) > 40 && (t.side = t.x < cx ? -1 : 1) === side)).filter(t => t.side === side).sort((a, b) => a.py - b.py); let y = -1e9; const gap = 40; l.forEach(t => { t.ty = Math.max(t.py, y + gap, top); y = t.ty; }); let lim = foot; for (let i = l.length - 1; i >= 0; i--) { l[i].ty = Math.min(l[i].ty, lim); lim = l[i].ty - gap; }
+    for (const t of l) { t.y = t.y === null ? t.ty : t.y + (t.ty - t.y) * (1 - Math.exp(-dt * 12)); const w = t.el.offsetWidth, X = side < 0 ? Math.max(12, Math.min(cx - R, t.x - 40) - 34 - w) : Math.min(right - w, Math.max(cx + R, t.x + 40) + 34); t.el.style.transform = `translate(${X.toFixed(1)}px,${(t.y - 15).toFixed(1)}px)`; const e = side < 0 ? X + w : X;
+      t.ln.firstChild.setAttribute('d', `M${e},${t.y} L${e - side * 16},${t.y} L${t.x},${t.py}`); t.ln.lastChild.setAttribute('cx', t.x); t.ln.lastChild.setAttribute('cy', t.py); }
+  }
 }
 function mode(i) { if (held && held.m) held.m.material.u.uMode.value = i; ['mTemp', 'mStress', 'mPlain'].forEach((k, j) => $(k).classList.toggle('on', j === i)); if (held && held.m) held.m.material.u.uTau.value = Math.PI ** 2 * held.f.r.mat.alpha * held.f.r.t_cool / held.f.r.geo.h ** 2; $('cHeat').hidden = i !== 0; $('cStressL').hidden = i !== 1; }
 
@@ -419,9 +449,9 @@ $('cClose').onclick = closeCard; $('cPrev').onclick = () => step(-1); $('cNext')
 $('runBtn').onclick = start; $('pStart').onclick = start; $('panelBtn').onclick = () => openPanel(!panel); $('panelClose').onclick = () => openPanel(false);
 $('xBtn').onclick = () => setX(!ME.isX); $('doorBtn').onclick = toggleDoor; $('partsBtn').onclick = () => openCard(focus ? focus.id : 'mould-core'); $('cutBtn').onclick = toggleCut; $('watchBtn').onclick = watchOne; $('cTake').onclick = takeOut;
 $('lastBtn').onclick = () => { const f = [...free].reverse().find(x => x.no); f ? hold(f) : toast('No part yet. Press "Watch a part being made" or start the machine.'); };
-$('cOpen').onclick = () => { if (held) { held.to = held.to > 0 ? 0 : .5; if (held.to) held.turn = held.f ? 1.0 : .45; $('cCut').value = held.to * 100; $('cOpen').textContent = held.to ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !held.to); } else cutIt(cutTo === null ? (span[0] + span[1]) / 2 : null); };
-$('cCut').oninput = () => { const v = $('cCut').value / 100; if (held) { if (v && !held.to) held.turn = held.f ? 1.0 : .45; held.to = held.cut = v; $('cOpen').textContent = v ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !v); } else { const z = span[0] + (span[1] - span[0]) * v; cutIt(v ? z : null); if (v) cutNow = z; } };
-$('mTemp').onclick = () => mode(0); $('mStress').onclick = () => mode(1); $('mPlain').onclick = () => mode(2);
+$('cOpen').onclick = () => { if (held) { held.to = held.to > 0 ? 0 : .5; if (held.to) { held.aim = null; if (held.sel) pick(held.sel); held.aim = null; held.turn = held.f ? 1.0 : .45; } $('cCut').value = held.to * 100; $('cOpen').textContent = held.to ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !held.to); } else cutIt(cutTo === null ? (span[0] + span[1]) / 2 : null); };
+$('cCut').oninput = () => { const v = $('cCut').value / 100; if (held) { if (v && !held.to) { if (held.sel) pick(held.sel); held.aim = null; held.turn = held.f ? 1.0 : .45; } held.to = held.cut = v; $('cOpen').textContent = v ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !v); } else { const z = span[0] + (span[1] - span[0]) * v; cutIt(v ? z : null); if (v) cutNow = z; } };
+$('cNames').onclick = () => { names = !names; $('cNames').textContent = names ? 'Hide names' : 'Show names'; if (held && held.sel) pick(held.sel); }; $('mTemp').onclick = () => mode(0); $('mStress').onclick = () => mode(1); $('mPlain').onclick = () => mode(2);
 $('mAuto').onclick = () => setMode('auto'); $('mMan').onclick = () => setMode('man'); for (const k of ['lvMould', 'lvScrew', 'lvPin']) $(k).oninput = lever;
 $('belt').oninput = () => { sim.belt = +$('belt').value; $('beltV').textContent = sim.belt ? sim.belt + '×' : 'stopped'; }; $('mat').addEventListener('change', () => { $('Te').value = DB.materials[$('mat').value].T_eject; });
 document.querySelectorAll('#swatch button').forEach(b => { b.onclick = () => { color = new THREE.Color(b.dataset.c); document.querySelectorAll('#swatch button').forEach(x => x.classList.toggle('sel', x === b)); }; }); $('lookBtn').onclick = lock;
@@ -465,7 +495,7 @@ async function boot() {
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 30 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 5; scene.add(sun, sun.target);
   setX(false); sync(); ME.solid(0); camera.position.set(0, 1.7, 3); camera.updateMatrixWorld(); renderer.compile(scene, camera); ME.solid(null);
   const h = new URLSearchParams(location.hash.slice(1)).get('part'); if (h && VIEW[h]) $('go').addEventListener('click', () => setTimeout(() => openCard(h), 60)); $('go').disabled = false; $('go').textContent = 'Walk in'; $('intro').classList.add('ready');
-  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, watchOne, hold, takeOut, toggleCut, cutIt, mode, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
+  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
   else requestAnimationFrame(frame);
 }
 boot().catch(e => { console.error(e); $('go').textContent = 'Could not load'; $('err').textContent = String(e.message || e); });

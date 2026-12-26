@@ -255,21 +255,22 @@ export function interior(M) {
   R.setProduct = (geo, n, code, flash) => {
     const p = layout(geo, n); if (R.made === p.key + code + !!flash) return; R.made = p.key + code + !!flash; R.p = p;
     made.forEach(m => { m.parent.remove(m); m.geometry.dispose(); }); made = []; const add = (...a) => { const m = mesh(...a); made.push(m); return m; };
-    const G = lid(p, flash); if (R.partGeo) R.old = R.partGeo; R.partGeo = G;
-    R.parts.forEach((m, i) => { m.geometry = G; const c = p.at[i]; if (c) { dress(m.material, p, code); m.material.u.uSgn.value = c.dir; } });
+    const G = lid(p, flash), G2 = G.clone().rotateX(Math.PI);           /* the lower lids are gated from above */
+    R.parts.forEach((m, i) => { const c = p.at[i]; m.geometry = c && c.dir < 0 ? G2 : G; m.userData.cav = i + 1; if (c) { dress(m.material, p, code, i + 1, R.res); m.material.u.uSgn.value = c.dir; } });
     /* cavity side: real pockets, cut out of the plate and out of the painted face */
     const flat = (d, w, h, k) => { const s = new THREE.Shape(); s.moveTo(-w, -h); s.lineTo(w, -h); s.lineTo(w, h); s.lineTo(-w, h); s.closePath();
       for (const c of p.at) { const q = new THREE.Path(); outline(p, d).forEach(([y, z], i) => { const X = k * (z + c.z), Y = y + c.y; i ? q.lineTo(X, Y) : q.moveTo(X, Y); }); q.closePath(); s.holes.push(q); } return s; };
-    const e = new THREE.ExtrudeGeometry(flat(-.0006, mz, my, -1), { depth: p.D + .0006, bevelEnabled: false, curveSegments: 1 }); e.rotateY(Math.PI / 2); e.translate(X0, AX, 0);
+    const e = new THREE.ExtrudeGeometry(flat(-.0012, mz, my, -1), { depth: p.D + .0006, bevelEnabled: false, curveSegments: 1 }); e.rotateY(Math.PI / 2); e.translate(X0, AX, 0);
     add(e, M.tool2a, 'mould-cav', g); add(rbox(X0 + p.D + .0006, -.79, AX - my, AX + my, -mz, mz, .004), M.tool2b, 'mould-cav', g);
-    const f = new THREE.ShapeGeometry(flat(-.0006, mz - .01, my - .01, 1)), P = f.attributes.position, U = f.attributes.uv;
+    const f = new THREE.ShapeGeometry(flat(-.0012, mz - .01, my - .01, 1)), P = f.attributes.position, U = f.attributes.uv;
     for (let i = 0; i < P.count; i++) U.setXY(i, .5 + P.getX(i) / (2 * mz - .02), .5 + P.getY(i) / (2 * my - .02));
     f.rotateY(-Math.PI / 2); f.translate(X0 - .0015, AX, 0); add(f, M.faceCav, 'mould-cav', g);
     /* core side: raised inserts that form the inside of the lid */
     const ins = p.at.map(c => { const s = new THREE.Shape(); outline(p, p.T).forEach(([y, z], i) => { i ? s.lineTo(-z, y) : s.moveTo(-z, y); }); const x = new THREE.ExtrudeGeometry(s, { depth: p.D - p.T + .02, bevelEnabled: false }); x.rotateY(Math.PI / 2); x.translate(X0 - .02, AX + c.y, c.z); return x; });
+    ins.push(...p.at.map(c => cyl('x', p.hole.r, X0, X0 + p.D + .0004, AX + c.y + c.dir * p.hole.y, c.z, 28)));
     add(ins, M.insert, 'mould-core', mov);
     /* ejector pins, ending flush under the lid */
-    R.pins = add([...p.at.flatMap(c => pinSpots(p).map(([y, z]) => cyl('x', .0065, -1.27, X0 + p.D - p.T - .0002, AX + c.y + y, c.z + z, 12))), cyl('x', .006, -1.27, X0 - .004, AX, 0, 12)], M.pin, 'pin', mov);
+    R.pins = add([...p.at.flatMap(c => pinSpots(p).map(([y, z]) => cyl('x', .0065, -1.27, X0 + p.D - p.T - .0002, AX + c.y + c.dir * y, c.z + c.dir * z, 12))), cyl('x', .006, -1.27, X0 - .004, AX, 0, 12)], M.pin, 'pin', mov);
     /* sprue, runner and gates */
     const feed = [], half = p.n > 2 ? p.at[2].z + .4 * p.W : .4 * p.W, xr = X0 + p.D + .035;
     if (p.disc) { feed.push(cyl('x', .010, xr, -.60, AX, 0, 16, .007)); if (p.n > 1) { feed.push(cyl('y', .007, AX - p.at[0].y, AX + p.at[0].y, xr, p.n > 2 ? -p.at[2].z : 0, 12)); if (p.n > 2) feed.push(cyl('y', .007, AX - p.at[0].y, AX + p.at[0].y, xr, p.at[2].z, 12), cyl('z', .007, -p.at[2].z, p.at[2].z, xr, AX, 12)); }

@@ -241,6 +241,15 @@ thumb looks.
 - **Guard.** Open the yellow door and the interlock stops the machine; it will not start again
   until the door is closed.
 
+**Marks from the mould.** Each lid carries the marks this mould would leave: gate mark, ejector pin
+marks, parting line, flow lines, sink marks, weld line behind the hanging hole, vent marks, drag marks,
+date clock and cavity number, plus flash when there is any. Tapping a name turns the lid to the mark.
+They sit where the gate, pins, vents, ribs and hole of the modelled mould are. Two of them follow the
+solver: flow and weld lines get stronger with the frozen share of the wall at the end of filling
+(`2*s_f/h`), and sinks deepen with the linear shrinkage `S_l`. How deep or how visible any mark looks is
+drawn and exaggerated so that it can be seen; it is not a prediction, and the hole is not in the
+flow calculation.
+
 What the settings do to the part: above 180 MPa of filling pressure the melt stops short, at the
 fraction of the flow path that 180 MPa can reach; when the clamp force exceeds the machine's
 capacity the part gets flash. Both limits are solver values. The rim, ribs, lettering and the
