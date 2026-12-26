@@ -43,8 +43,8 @@ in `tools/validate.py`, and the two agree to one part in 10⁶ on both reference
 
 ### Melt rheology (Ch. 3)
 
-```
-η = m(T)·γ̇^(n−1)          m(T) = m₀·exp(−a·(T − T₀))
+```math
+\eta=m(T)\,\dot\gamma^{\,n-1},\qquad m(T)=m_0\,e^{-a\,(T-T_0)}
 ```
 
 `m₀, n, a, T₀` are the course Table 3.1 power-law constants (PP, PS, PE-HD, PE-LD, PVC).
@@ -53,25 +53,32 @@ in `tools/validate.py`, and the two agree to one part in 10⁶ on both reference
 
 Film-gated strip (rectangular plate, width `W`, flow length `L`):
 
-```
-γ̇_w = [2(2n+1)/n]·Q/(W·h²)      τ_w = m·γ̇_w^n
-Δp   = (2L/h)·τ_w               F_clamp = ½·p_gate·A_proj
+```math
+\begin{aligned}
+\dot\gamma_w&=\frac{2(2n+1)}{n}\,\frac{Q}{W h^2} \\[4pt]
+p_{\text{gate}}&=\Delta p=\frac{2L}{h}\,m\,\dot\gamma_w^{\,n} \\[4pt]
+F_{\text{fill}}&=\tfrac12\,p_{\text{gate}}\,A_{\text{proj}}
+\end{aligned}
 ```
 
 Centre-gated disc (radius `R`):
 
-```
-γ̇_w(r) = (2n+1)·Q/(n·π·r·h²)
-p_gate  = (2m/h)·[(2n+1)Q/(nπh²)]^n · R^(1−n)/(1−n)
-F_clamp = [(1−n)/(3−n)]·π·R²·p_gate
+```math
+\begin{aligned}
+\dot\gamma_w(r)&=\frac{2n+1}{n}\,\frac{Q}{\pi r h^2} \\[4pt]
+p_{\text{gate}}&=\frac{2m}{h}\left[\frac{(2n+1)\,Q}{n\pi h^2}\right]^{n}\frac{R^{1-n}}{1-n} \\[4pt]
+F_{\text{fill}}&=\frac{1-n}{3-n}\,\pi R^2\,p_{\text{gate}}
+\end{aligned}
 ```
 
 Centre-gated cup (radius `R`, height `H`): the base is a disc, and the wall, unrolled, is a strip of
 width `2πR` and length `H` that fills after it:
 
-```
-p_gate  = Δp_base + Δp_wall
-F_clamp = π·R²·[Δp_wall + (1−n)/(3−n)·Δp_base]
+```math
+\begin{aligned}
+p_{\text{gate}}&=\Delta p_{\text{base}}+\Delta p_{\text{wall}} \\[4pt]
+F_{\text{fill}}&=\pi R^2\left[\Delta p_{\text{wall}}+\frac{1-n}{3-n}\,\Delta p_{\text{base}}\right]
+\end{aligned}
 ```
 
 While the cavity fills, the disc needs `p ∝ (share of the volume)^((1−n)/2)`, because the front radius
@@ -81,8 +88,8 @@ use this; the peak values above do not depend on it.
 **Frozen-layer correction.** Pure isothermal theory under-predicts the filling pressure because it
 ignores the skin that solidifies while the cavity fills. The model narrows the flow channel to
 
-```
-h_eff = h − 2·s_f          s_f = C_f·√(α·t_fill)
+```math
+h_{\text{eff}}=h-2\,s_f,\qquad s_f=C_f\sqrt{\alpha\,t_{\text{fill}}}
 ```
 
 `C_f` is adjustable in the interface. Setting `C_f = 0` recovers the plain isothermal course result,
@@ -92,17 +99,21 @@ which makes the size of the correction visible rather than hidden.
 
 One-dimensional slab, **full wall thickness** `h` — the convention used in the course:
 
-```
-t_cool = h²/(π²α)·ln[(8/π²)·(T_M − T_W)/(T_D − T_W)]
-T̄(t)   = T_W + (T_M − T_W)·Σ 8/(k²π²)·exp(−k²π²·α·t/h²)      k = 1, 3, 5 …
+```math
+\begin{aligned}
+t_{\text{cool}}&=\frac{h^2}{\pi^2\alpha}\,\ln\!\left[\frac{8}{\pi^2}\,\frac{T_M-T_W}{T_D-T_W}\right] \\[4pt]
+\bar T(t)&=T_W+(T_M-T_W)\sum_{k=1,3,5\ldots}\frac{8}{k^2\pi^2}\;e^{-k^2\pi^2\alpha t/h^2}
+\end{aligned}
 ```
 
 ### Cycle and output
 
-```
-t_cycle    = t_close + t_fill + max(t_cool, t_hold + t_recovery) + t_eject
-t_recovery = V_shot / plasticating rate
-parts/h    = 3600·n_cav / t_cycle
+```math
+\begin{aligned}
+t_{\text{cycle}}&=t_{\text{close}}+t_{\text{fill}}+\max\!\left(t_{\text{cool}},\;t_{\text{hold}}+t_{\text{screw}}\right)+t_{\text{eject}} \\[4pt]
+t_{\text{screw}}&=\frac{V_{\text{shot}}}{\dot V_{\text{screw}}} \\[4pt]
+\text{parts/h}&=\frac{3600\,n_{\text{cav}}}{t_{\text{cycle}}}
+\end{aligned}
 ```
 
 Cooling is counted from the end of filling. Holding and screw recovery run inside it and only set the
@@ -114,8 +125,8 @@ cycle when together they take longer; the pages say which of the two it is. The 
 The mould has to stay shut against the mean cavity pressure on **all** cavities, both at the end of
 filling and during holding. The larger one is reported:
 
-```
-F_clamp = n_cav · max(F_fill, p_hold·A_proj)          1 t = 9.81 kN
+```math
+F_{\text{clamp}}=n_{\text{cav}}\,\max\!\left(F_{\text{fill}},\;p_{\text{hold}}\,A_{\text{proj}}\right)
 ```
 
 `F_fill` is the strip, disc or cup result above. During holding the mean cavity pressure is taken as the
@@ -127,8 +138,11 @@ Specific volume is a linearised two-branch curve (solid below the transition tem
 above it) with a constant isothermal compressibility `κ`. `v(T_nf)` is taken on the melt side, so for
 PP and PE it includes the step where the crystals form:
 
-```
-S_v = [v(T_nf) − v(25 °C)] / v(T_nf) − κ·p_hold         S_l ≈ S_v/3
+```math
+\begin{aligned}
+S_v&=\frac{v(T_{\text{nf}})-v(25\,^\circ\mathrm C)}{v(T_{\text{nf}})}-\kappa\,p_{\text{hold}} \\[4pt]
+S_l&\approx\tfrac13\,S_v
+\end{aligned}
 ```
 
 This reproduces the two trends that matter — more holding pressure gives less shrinkage, a higher
@@ -138,10 +152,8 @@ below the low end of the 0.4 to 0.8 % quoted for amorphous ones.
 
 ### Frozen-in residual stress (Ch. 6c)
 
-```
-σ(z) = E·α_L·ΔT·(1/3 − z²/s²)      s = h/2
-surface = −⅔·E·α_L·ΔT   (compression)
-core    = +⅓·E·α_L·ΔT   (tension)
+```math
+\sigma(z)=E\,\alpha_L\,\Delta T\left(\frac13-\frac{z^2}{s^2}\right),\qquad s=\frac h2
 ```
 
 Surface compression is exactly twice the core tension, which the plot shows directly.
@@ -260,6 +272,8 @@ vendor/three/           Three.js r160 (MIT)
 dashboard.html          the earlier photographic stage + charts page
 css/style.css           styling
 js/physics.js           all engineering models (pure functions)
+js/equations.js         the equations, typeset once with MathJax and stored as drawings
+js/controls.js          the touchscreen, push buttons, signal tower and the two posts
 js/charts.js            dependency-free canvas plotting
 js/photostage.js        photographic stage - plate cross-fading and live overlays
 js/scene3d.js           tiny dependency-free 3-D engine (no WebGL, no libraries)
@@ -294,6 +308,12 @@ thumb looks.
   | Thermos cap | base disc + unrolled wall | cores turned out of the thread by a rack and gears |
   | Gear wheel | disc of the web's thickness | ejector pins on the web |
 
+- **Press the real buttons.** Everything can be worked from inside the hall; the on-screen menu is only a
+  shortcut. The control panel beside the yellow door has a touchscreen (RUN, PRODUCT, SET, CHARTS, MODEL)
+  and START, STOP, GUARD DOOR, an AUTO/HAND switch and an emergency stop that has to be released before
+  the machine runs again. The service post in front has START, STOP, CUT OPEN, X-RAY and WATCH A PART,
+  the inspection stand has CHECK THE LAST PART and the machine manual, and the conveyor has its own speed
+  switch. The signal tower shows green when running, amber when it waits and red for guard or emergency stop.
 - **Run it.** Press START on the machine's own control panel. Its screen plots the calculated
   cavity pressure. The toggle folds, the screw strokes, the parts fill, cool, drop onto the
   conveyor and collect in the crate, all on the solver's times.
@@ -303,7 +323,7 @@ thumb looks.
 - **Pick a part up.** Click any part on the conveyor or in the crate. Turn it over, cut it open
   with the slider, and colour the cut by the temperature through the wall or by the frozen-in
   stress. Its card gives the size after shrinkage, the weight of the flat wall and a verdict.
-- **Drive it by hand.** In Settings, three levers move the mould, the screw and the ejector pins.
+- **Drive it by hand.** Turn the switch on the control panel to HAND: the touchscreen then moves the mould, the screw and the ejector pins (Settings has the same as levers).
   The interlocks are real: it will not inject into an open mould or close on the pins. Open too
   early and the part is reported as taken out too hot.
 - **Cut open** (C) slices the whole machine along its axis. **Machine parts** opens each component

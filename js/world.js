@@ -254,7 +254,7 @@ export function buildMachines(T, renderer, scene) {
   /* live screen */
   const cv = document.createElement('canvas'); cv.width = 440; cv.height = 512; const st = new THREE.CanvasTexture(cv); st.colorSpace = THREE.SRGBColorSpace; st.anisotropy = 8;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(.318, .378), new THREE.MeshBasicMaterial({ map: st })); scr.position.set(.01, 1.805, .9285); scr.userData.part = 'hmi'; me.g.add(scr);
-  me.screen = { cv, tex: st };
+  me.screen = { cv, tex: st, mesh: scr };
   const light = new THREE.PointLight(0xfff4e4, 1.1, 2.6, 1.6); light.position.set(-1.1, 2.1, .5); me.g.add(light); me.light = light;
   return me;
 }
@@ -296,6 +296,7 @@ export function buildTooling(M, scene, keys, signs, blob) {
 }
 
 export const BLOCKERS = [
+  { x0: 1.18, x1: 1.66, z0: 1.8, z1: 2.1 }, { x0: -2.74, x1: -2.26, z0: 2.05, z1: 2.35 },
   { x0: RACK.x - .5, x1: RACK.x + .5, z0: RACK.z - 1.6, z1: RACK.z + 1.6 }, { x0: TABLE.x - 1, x1: TABLE.x + 1, z0: TABLE.z - .3, z1: TABLE.z + .3 },
   ...[0, -8.5, -17].flatMap(z => [{ x0: -3.75, x1: 3.75, z0: z - .95, z1: z + .97 }, { x0: -1.42, x1: -.44, z0: z + .9, z1: z + 2.55 }]),
   { x0: -5.6, x1: -4.2, z0: 1.2, z1: 2.2 }, { x0: -5.7, x1: -4.3, z0: -7.7, z1: -6.7 }, { x0: -5.8, x1: -4.4, z0: -15.9, z1: -14.9 },

@@ -182,3 +182,5 @@ td.d{color:var(--amber);font-weight:600}
   .brand{display:none}
   .grid2{grid-template-columns:1fr}
 }
+
+.eq{display:flex;flex-wrap:wrap;gap:16px 44px;align-items:center}.tex{display:inline-block;max-width:100%;vertical-align:middle;color:var(--txt)}#assume h4{margin:14px 0 6px;font-size:13px;color:var(--amber)}.note .tex{margin:4px 0;max-width:100%;height:auto}

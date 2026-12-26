@@ -71,7 +71,7 @@
         <summary>Model options</summary>
         <label>Frozen-layer coefficient C<sub>f</sub> <span class="val" id="cfV">1.00</span></label>
         <input type="range" id="cf" min="0" max="2" step="0.05" value="1">
-        <div class="note">s<sub>f</sub> = C<sub>f</sub>·√(α·t<sub>fill</sub>). C<sub>f</sub> = 0 gives the purely
+        <div class="note"><span data-eq="heff" data-px="15"></span><br>C<sub>f</sub> = 0 gives the purely
         isothermal course formula; C<sub>f</sub> ≈ 1 accounts for the solidified skin that narrows the flow channel.</div>
       </details>
     </div>
@@ -159,7 +159,7 @@
     <div class="panel">
       <h3>Mean part temperature <span class="badge b-calc">calculated</span></h3>
       <canvas id="chT"></canvas>
-      <div class="note">1-D slab solution T̄(t) = T<sub>w</sub> + (8/π²)(T<sub>M</sub>−T<sub>w</sub>)·e<sup>−π²αt/h²</sup>.
+      <div class="note"><span data-eq="mean"></span><br>
       Cooling ends when T̄ reaches the demoulding temperature.</div>
     </div>
   </div>
@@ -172,7 +172,7 @@
     <div class="panel">
       <h3>Frozen-in residual stress <span class="badge b-calc">calculated</span></h3>
       <canvas id="chS"></canvas>
-      <div class="note">σ(z) = E·α<sub>L</sub>·ΔT·(1/3 − z²/s²), s = h/2. Surface compression is exactly twice the core tension.</div>
+      <div class="note"><span data-eq="stress"></span><br> Surface compression is exactly twice the core tension.</div>
     </div>
   </div>
 

@@ -1,4 +1,5 @@
 /* app.js - UI wiring for the ME455 injection-moulding digital twin. */
+import { eq } from './equations.js';
 import * as P from './physics.js';
 import { plot, gauge, fit } from './charts.js';
 import { drawMould, makeCamera, attachOrbit, narration, stage, PARTS, PART_BY_ID, hitTest,
@@ -23,6 +24,7 @@ const PRESETS = {
   'Short-shot risk':         { mat:'PS',   cav:'strip', L:200, W:60, h:0.8, Tm:185, Tw:20, tf:0.3, ph:20, tp:2, ncav:1, ton:150 }
 };
 
+document.querySelectorAll('[data-eq]').forEach(e => { e.innerHTML = eq(e.dataset.eq, +e.dataset.px || 17); });
 init();
 
 async function init() {
@@ -263,7 +265,7 @@ function render() {
   $('tonV').textContent = $('ton').value + ' t'; $('plV').textContent = $('pl').value + ' cm³/s';
   $('cfV').textContent = (+$('cf').value).toFixed(2);
   $('scrub').value = Math.round(1000 * tNow / T);
-  $('matNote').innerHTML = `Power law m₀=${r.mat.m0.toExponential(1)} Pa·sⁿ, n=${r.mat.n},
+  $('matNote').innerHTML = `Power law m₀ = ${r.mat.m0.toLocaleString('en')} Pa·sⁿ, n = ${r.mat.n},
     a=${r.mat.a} 1/K, T₀=${r.mat.T0} °C · α=${r.mat.alpha.toExponential(1)} m²/s ·
     no-flow ${r.mat.T_nf} °C · demould ${r.mat.T_eject} °C`;
 
@@ -340,7 +342,7 @@ function renderTemp(r) {
     height: 210, series: s, xlabel: 'time since the end of filling (s)', ylabel: 'mean part T (°C)',
     ymin: r.T_mould - 5,
     notes: [{ text: `demould ${r.T_eject} °C`, x: T*0.52, y: r.T_eject + 6, color: C('--amber') },
-            { text: `t_cool = ${r.t_cool.toFixed(2)} s`, x: 0, y: r.T_melt*0.92, color: C('--dim'), dx: 6 }],
+            { text: `cooling time ${r.t_cool.toFixed(2)} s`, x: 0, y: r.T_melt*0.92, color: C('--dim'), dx: 6 }],
     marker: Math.max(0, tNow - r.t_fill)
   });
 }
@@ -396,33 +398,23 @@ function renderCompare(r) {
     .filter(Boolean).join('<br>');
 }
 
+const block = (...k) => `<div class="eq">${k.map(q => eq(q, 19)).join('')}</div>`;
 function renderAssumptions(r) {
-  const g = r.geo.type === 'disc'
-    ? `γ̇_w(r) = (2n+1)·Q /(n·π·r·h²)
-p_gate   = (2m/h)·[(2n+1)Q/(nπh²)]ⁿ · R^(1−n)/(1−n)
-F_fill   = [(1−n)/(3−n)]·πR²·p_gate`
-    : `γ̇_w = [2(2n+1)/n]·Q /(W·h²)
-τ_w  = m·γ̇_wⁿ ,   Δp = (2L/h)·τ_w
-F_fill = ½·p_gate·A_proj`;
+  const g = r.geo.type === 'disc' ? block('discRate', 'discP', 'discF') : block('stripRate', 'stripDp', 'stripF');
   $('assume').innerHTML = `
     <b>What the twin calculates</b> — filling pressure, wall shear rate, viscosity, clamp force,
     cooling time, cycle time, output, shrinkage and frozen-in residual stress. These are marked
     <span style="color:var(--calc)">calculated</span>. The mould cross-section and the shape of the
     packing-pressure decay are <span style="color:var(--schem)">schematic</span>.
-    <div class="eq">η = m(T)·γ̇^(n−1),   m(T) = m₀·exp(−a(T−T₀))</div>
-    <div class="eq">${g}</div>
-    <div class="eq">F_clamp = n_cav · max(F_fill, p_hold·A_proj)</div>
-    <div class="eq">t_cycle = t_close + t_fill + max(t_cool, t_hold + t_recovery) + t_eject
-t_recovery = V_shot / plasticating rate</div>
-    <div class="eq">t_cool = h²/(π²α)·ln[(8/π²)·(T_M−T_W)/(T_D−T_W)]
-T̄(t)   = T_W + (8/π²)(T_M−T_W)·exp(−π²αt/h²)</div>
-    <div class="eq">S_v = [v(T_nf)−v(25)]/v(T_nf) − κ·p_hold ,  S_l ≈ S_v/3
-σ(z) = E·α_L·ΔT·(1/3 − z²/s²),  s = h/2</div>
+    <h4>Melt and filling</h4>${block('visc', 'heff')}${g}
+    <h4>Clamp force and cycle</h4>${block('clamp')}${block('cycle', 'screw')}
+    <h4>Cooling</h4>${block('cool', 'mean')}
+    <h4>Shrinkage and residual stress</h4>${block('shrinkV', 'shrinkL')}${block('stress')}
     <b>Assumptions</b>
     <ul style="margin:6px 0 0 0;padding-left:18px">
       <li>Isothermal power-law flow in a thin channel; inertia and elasticity neglected.</li>
-      <li>The solidified skin is handled only through an effective thickness h_eff = h − 2·C_f√(αt_fill)
-          (currently s_f = ${(r.s_f*1000).toFixed(2)} mm, h_eff = ${(r.h_eff*1000).toFixed(2)} mm).</li>
+      <li>The solidified skin is handled only through the effective channel: now a skin of ${(r.s_f*1000).toFixed(2)} mm
+          on each side leaves ${(r.h_eff*1000).toFixed(2)} mm open.</li>
       <li>During holding the mean cavity pressure is taken as the holding pressure, with no loss along the part.</li>
       <li>Holding and screw recovery run inside the cooling time, which starts at the end of filling.</li>
       <li>Cooling is one-dimensional through the wall, with constant α and a constant mould-wall temperature.</li>

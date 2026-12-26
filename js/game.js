@@ -11,6 +11,7 @@ import { pose, AX, STROKE, X0 } from './machine.js';
 import { plastic, dress, warm, traces, layout, partGeo } from './product.js';
 import { PRODUCTS, KEYS, FLOW } from './catalog.js';
 import { Cut, cutTwin, Faces, CAP_LAYER } from './cut.js';
+import { buildControls, Touch } from './controls.js';
 import { HALL, BLOCKERS, RACK, loadTextures, buildHall, Floor, buildProps, buildMachines, buildTooling, crateGeo } from './world.js';
 
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search);
@@ -38,7 +39,7 @@ const VIEW = {
   melt: [[-.78, 1.90, .72], [-.96, 1.72, 0], 0], skin: [[-.93, 1.70, .17], [-.955, 1.665, 0], 0], pin: [[-.85, 1.85, .95], [-1.12, 1.6, 0], 0],
   'platen-fix': [[-1.25, 2.0, 1.75], [-.5, 1.6, 0]], 'platen-mov': [[-1.0, 2.0, 1.8], [-1.6, 1.6, 0]], 'platen-end': [[-2.7, 2.1, 1.9], [-3.3, 1.6, 0], .1],
   tie: [[-1.3, 2.35, 1.5], [-1.5, 1.9, 0]], toggle: [[-2.15, 1.72, 1.75], [-2.45, 1.58, 0], .45], drive: [[2.7, 2.2, 1.9], [2.3, 1.6, 0]], guard: [[-1.18, 1.75, 2.4], [-1.18, 1.6, 0]], guardframe: [[-.9, 1.75, 2.6], [-1.18, 1.6, 0]],
-  bed: [[-2.0, 1.4, 3.0], [-1.2, .6, 0]], belt: [[-.2, 1.5, 3.1], [-1.0, .4, 1.2]], hmi: [[.02, 1.78, 1.62], [.01, 1.72, .9]], cover: [[-2.6, 2.0, 2.7], [-2.8, 1.6, 0]],
+  bed: [[-2.0, 1.4, 3.0], [-1.2, .6, 0]], belt: [[-.2, 1.5, 3.1], [-1.0, .4, 1.2]], hmi: [[.01, 1.71, 1.56], [.01, 1.655, .93]], cover: [[-2.6, 2.0, 2.7], [-2.8, 1.6, 0]],
   cabinet: [[2.7, 1.5, 2.6], [2.4, .7, 0]], carriage: [[1.6, 1.7, 2.2], [1.5, 1.25, 0]], robot: [[-2.4, 2.6, 2.7], [-1.0, 2.75, -.6]]
 };
 const ORDER = ['hopper', 'barrel', 'heater', 'screw', 'check', 'cushion', 'nozzle', 'sprue', 'mould-cav', 'mould-core', 'cool', 'melt', 'skin', 'pin', 'platen-fix', 'platen-mov', 'platen-end', 'tie', 'toggle', 'guard', 'guardframe', 'drive', 'carriage', 'cabinet', 'bed', 'cover', 'belt', 'robot', 'hmi'];
@@ -100,7 +101,7 @@ function stageAt(r, t) {
   return { n: 'EJECTION', f: 1 };
 }
 const guardOpen = () => sim.door > .04 || sim.doorTo > 0;
-function start() { if (swap) return toast('Wait until the new mould is in, or press Skip.'); if (sim.mode === 'man') setMode('auto'); if (!cached.coolingValid) return toast('The part never cools to its demoulding temperature. Lower the mould temperature.'); if (guardOpen()) return toast('Guard is open. Close it first: the machine will not run.'); sim.run = !sim.run; if (sim.run && sim.stage === 'IDLE') sim.t = 0; sync(); }
+function start() { if (estop && !sim.run) return toast('Release the emergency stop first.'); if (swap) return toast('Wait until the new mould is in, or press Skip.'); if (sim.mode === 'man') setMode('auto'); if (!cached.coolingValid) return toast('The part never cools to its demoulding temperature. Lower the mould temperature.'); if (guardOpen()) return toast('Guard is open. Close it first: the machine will not run.'); sim.run = !sim.run; if (sim.run && sim.stage === 'IDLE') sim.t = 0; sync(); }
 function sync() { $('runBtn').textContent = sim.run ? 'Pause machine' : 'Start machine'; $('runBtn').classList.toggle('on', !sim.run); $('pStart').textContent = $('runBtn').textContent; }
 function toggleDoor() {
   if (swap) return;
@@ -211,26 +212,25 @@ function hint(r) {
   return 'Push the ejector pins out.';
 }
 
-/* the machine's own screen */
-let scrT = -1;
-function screen(r, Tn, now) {
-  if (now - scrT < .1) return; scrT = now;
-  const { cv, tex } = ME.screen, g = cv.getContext('2d'), w = cv.width, h = cv.height, open = guardOpen();
-  const col = { IDLE: '#8fa3bd', CLOSING: '#8fd0ff', FILLING: '#ffb020', PACKING: '#ff8b5e', COOLING: '#4fd2ff', EJECTION: '#6be08a', 'BY HAND': '#c6b4ff' }[sim.stage];
-  g.fillStyle = '#0c1420'; g.fillRect(0, 0, w, h); g.fillStyle = open ? '#a3231c' : '#16273b'; g.fillRect(0, 0, w, 62);
-  g.fillStyle = '#fff'; g.font = '700 26px Inter,Arial,sans-serif'; g.textBaseline = 'middle'; g.fillText(open ? 'GUARD OPEN' : sim.stage === 'IDLE' ? 'READY TO START' : sim.run ? 'AUTOMATIC' : 'PAUSED', 20, 32);
-  g.textAlign = 'right'; g.font = '600 22px Inter,Arial,sans-serif'; g.fillText('shot ' + sim.shots, w - 20, 32); g.textAlign = 'left';
-  g.fillStyle = col; g.font = '800 40px Inter,Arial,sans-serif'; g.fillText(swap ? 'NEW MOULD' : sim.stage, 20, 100); if (thumbs[$('prod').value]) g.drawImage(thumbs[$('prod').value], w - 112, 66, 96, 70);
-  const row = (x, y, a, b) => { g.fillStyle = '#8ea4bf'; g.font = '500 19px Inter,Arial,sans-serif'; g.fillText(a, x, y); g.fillStyle = '#f2f6fb'; g.font = '700 27px Inter,Arial,sans-serif'; g.fillText(b, x, y + 28); };
-  row(20, 146, 'Part', Tn.toFixed(0) + ' °C'); row(165, 146, 'Clamp', r.F_clamp_t.toFixed(1) + ' t'); row(285, 146, 'Cycle', r.t_cycle.toFixed(1) + ' s');
-  const x0 = 20, y0 = 408, gw = w - 40, gh = 178, pts = r.trace.pts, te = r.trace.t_end, pm = Math.max(...pts.map(p => p.p)) || 1;
-  g.fillStyle = '#101d2d'; g.fillRect(x0, y0 - gh, gw, gh + 8); g.strokeStyle = '#ffb020'; g.lineWidth = 3; g.beginPath();
-  for (let i = 0; i < pts.length; i += 4) { const X = x0 + pts[i].t / te * gw, Y = y0 - pts[i].p / pm * (gh - 34); i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.stroke();
-  g.fillStyle = '#8ea4bf'; g.font = '500 17px Inter,Arial,sans-serif'; g.textAlign = 'right'; g.fillText('cavity pressure, max ' + (pm / 1e6).toFixed(1) + ' MPa', x0 + gw - 6, y0 - gh + 16); g.textAlign = 'left';
-  const tp = sim.t - r.t_close; if (sim.stage !== 'IDLE' && sim.mode === 'auto' && tp > 0) { const X = x0 + Math.min(1, tp / te) * gw; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(X, y0 - gh + 30); g.lineTo(X, y0 + 6); g.stroke(); }
-  g.fillStyle = sim.run ? '#8c3b22' : '#1f9d4d'; g.beginPath(); g.roundRect ? g.roundRect(20, 432, w - 40, 64, 12) : g.rect(20, 432, w - 40, 64); g.fill();
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 28px Inter,Arial,sans-serif'; g.fillText(sim.run ? 'PAUSE' : 'START', w / 2, 465); g.textAlign = 'left'; tex.needsUpdate = true;
-}
+/* the machine's own touchscreen, and what the buttons do */
+let scrT = -1, tp = null, CT = null, estop = false, beltAt = 1; const live = {};
+function screen(r, Tn, now) { live.Tn = Tn; if (now - scrT < .1) return; scrT = now; if (tp) tp.draw(thumbs); }
+const NAMES = ['red', 'blue', 'green', 'yellow', 'natural', 'black'];
+const A = {
+  start() { if (estop) return toast('Release the emergency stop first.'); if (sim.mode === 'man') return toast('The switch is on HAND. Use the screen, or turn the switch to AUTO.'); if (!sim.run) start(); else toast('It is already running.'); },
+  stop() { if (sim.run) { start(); toast('Stopped. START carries on from here.'); } },
+  door: () => toggleDoor(), mode: () => { setMode(sim.mode === 'man' ? 'auto' : 'man'); if (tp) tp.page = 'run'; toast(sim.mode === 'man' ? 'By hand: use the buttons on the screen.' : 'Automatic: press START.'); },
+  estop() { estop = !estop; if (estop && sim.run) start(); toast(estop ? 'Emergency stop. Press the red button again to release it.' : 'Emergency stop released.'); },
+  cut: () => toggleCut(), xray: () => setX(!ME.isX), watch: () => estop ? A.start() : watchOne(), last: () => $('lastBtn').onclick(), parts: () => openCard('mould-core'),
+  belt() { beltAt = (beltAt + 1) % 3; $('belt').value = beltAt; $('belt').oninput(); }, change: k => changeTo(k), settings: () => openPanel(true), model: () => { location.href = 'dashboard.html'; },
+  hand(id, v) { if (estop) return toast('Release the emergency stop first.'); $(id).value = v; lever(); },
+  set(id, d) { const e = $(id), v = clamp(Math.round(((parseFloat(e.value) || 0) + d) / Math.abs(d)) * Math.abs(d), +e.min, +e.max); e.value = +v.toFixed(2); e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); },
+  value: id => id === 'ncav' ? $('ncav').value : $(id + 'V').textContent,
+  state: () => ({ run: sim.run, stage: sim.stage, made: sim.made, guard: guardOpen(), mode: sim.mode, cut: cutTo !== null, x: ME.isX, watch: !!watch, belt: sim.belt, estop, swap: !!swap, r: cached, Tn: live.Tn ?? 25, say: live.say || '', prod: $('prod').value, thumb: thumbs[$('prod').value],
+    now: sim.stage === 'IDLE' || sim.mode === 'man' ? undefined : sim.t - cached.t_close, hand: ['lvMould', 'lvScrew', 'lvPin'].map(i => +$(i).value), colors: [...document.querySelectorAll('#swatch button')].map((b, i) => ({ hex: b.dataset.c, name: NAMES[i], act: () => b.click() })) })
+};
+const atPanel = () => !!focus && focus.id === 'hmi' && !panel && !$('card').classList.contains('on');
+
 
 /* ------------------------------------------------------------ the visitor */
 const EYE = 1.68, me = { x: 1.9, z: 6.6, yaw: .2, pitch: -.045, yT: .2, pT: -.045, bob: 0, vx: 0, vz: 0 };
@@ -256,14 +256,15 @@ addEventListener('pointermove', e => {
   const u = e.clientX / W * 2 - 1, q = clamp((Math.abs(u) - .6) / .38, 0, 1); edge = -Math.sign(u) * q * q * 2.1;
 });
 document.documentElement.addEventListener('pointerleave', () => { mouse = null; edge = 0; });
-addEventListener('pointerup', e => { if (drag && drag.d < 12) { const h = hov; act(); if (!h && !focus && !held && !panel && e.target === canvas) lock(); } drag = null; });
+addEventListener('pointerup', e => { if (drag && drag.d < 12) { if (!locked) mouse = { x: e.clientX, y: e.clientY, ui: e.target !== canvas }; hover(true); const h = hov; act(); if (!h && !focus && !held && !panel && e.target === canvas) lock(); } drag = null; });
 canvas.addEventListener('wheel', e => { if (held) held.zoom = clamp(held.zoom * (1 + e.deltaY * .0011), .45, 1.7); else if (focus) focus.zoom = clamp(focus.zoom * (1 + e.deltaY * .0011), .35, 1.8); e.preventDefault(); }, { passive: false });
 /* physical keys, so W A S D also work with an Arabic or Turkish keyboard selected */
 const keyOf = e => { const c = e.code || ''; return c.startsWith('Key') ? c.slice(3).toLowerCase() : c.startsWith('Shift') ? 'shift' : (e.key || '').toLowerCase(); };
 addEventListener('keydown', e => {
   if (e.target.matches && e.target.matches('input,select')) return; const k = keyOf(e);
   if (e.ctrlKey || e.metaKey || e.altKey) return; if (!entered) { if (k === 'enter' || k === ' ') enter(); return; }
-  if (!swap && (k === 'e' || k === 'enter')) { focus || held ? closeCard() : act(); } else if (k === 'x') setX(!ME.isX); else if (k === 'c') toggleCut(); else if (k === 'v') watchOne(); else if (k === 'g') toggleDoor(); else if (k === 'p') start();
+  if (atPanel()) { if ((k === 'e' || k === 'enter') && hov) { hover(true); act(); e.preventDefault(); return; } if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'escape', 'e'].includes(k)) { closeCard(); if (k !== 'escape' && k !== 'e') keys.add(k); e.preventDefault(); return; } }
+  if (!swap && (k === 'e' || k === 'enter')) { if (focus || held) closeCard(); else { hover(true); act(); } } else if (k === 'x') setX(!ME.isX); else if (k === 'c') toggleCut(); else if (k === 'v') watchOne(); else if (k === 'g') toggleDoor(); else if (k === 'p') start();
   else if (k === 'tab') openPanel(!panel); else if (k === 'escape') { if (swap) endSwap(); else panel ? openPanel(false) : closeCard(); } else if (!swap && focus && (k === 'arrowright' || k === 'arrowleft')) step(k === 'arrowright' ? 1 : -1);
   else { keys.add(k); if (!k.startsWith('arrow')) return; } e.preventDefault();
 });
@@ -294,7 +295,7 @@ function place(dt) {
     const [p, t] = focus.v; tv.set(p[0] - t[0], p[1] - t[1], p[2] - t[2]); const r = tv.length() * focus.zoom * (W < H ? 1.55 : 1), a = Math.atan2(tv.x, tv.z) + focus.oy, e = clamp(Math.asin(tv.y / tv.length()) + focus.op, -.15, 1.35);
     tmp.position.set(t[0] + r * Math.sin(a) * Math.cos(e), Math.max(.15, t[1] + r * Math.sin(e)), t[2] + r * Math.cos(a) * Math.cos(e)); tmp.up.set(0, 1, 0); tmp.lookAt(...t); tq.copy(tmp.quaternion);
     const b = ease(focus.b); camera.position.lerpVectors(focus.p0, tmp.position, b); camera.quaternion.slerpQuaternions(focus.q0, tq, b);
-    if (W > 720) camera.setViewOffset(W, H, (watch || swap) && !held ? 0 : W * (W > 900 ? .14 : .2) * b, 0, W, H); else camera.setViewOffset(W, H, 0, (watch || swap) && !held ? 0 : H * .2 * b, W, H); blend = 1;
+    if (W > 720) camera.setViewOffset(W, H, ((watch || swap) && !held) || atPanel() ? 0 : W * (W > 900 ? .14 : .2) * b, 0, W, H); else camera.setViewOffset(W, H, 0, ((watch || swap) && !held) || atPanel() ? 0 : H * .2 * b, W, H); blend = 1;
   } else if (blend > 0) { if (camera.view) { camera.clearViewOffset(); camera.updateProjectionMatrix(); } const j = 1 - Math.exp(-dt * 7); camera.position.lerp(cpos, j); camera.quaternion.slerp(cq, j); blend = camera.position.distanceTo(cpos) < .02 ? 0 : 1; }
   else { camera.position.copy(cpos); camera.quaternion.copy(cq); }
   if (held) carry(dt);
@@ -302,27 +303,35 @@ function place(dt) {
 
 /* ------------------------------------------------------------ looking and touching */
 const ray = new THREE.Raycaster(); ray.far = 6; let watch = null, swap = null, held = null, hov = null, hovM = null, hT = 0;
-const outline = new THREE.Color(0x2fb8e0);
+const outline = new THREE.Color(0x2fb8e0); let hovZ = null;
+const reachable = () => atPanel() || camera.position.distanceTo(ME.screen.mesh.getWorldPosition(tv)) < 1.45;
+const nameOf = o => { if (o.userData.part === 'screen') return !reachable() ? 'Step up to the screen' : hovZ ? hovZ.name : 'Touchscreen'; const n = o.userData.b.name; return typeof n === 'function' ? n(A.state()) : n; };
 function hover(force) {
   if (!force && performance.now() - hT < 90) return; hT = performance.now();
-  if (focus || held || panel || !entered) return setHover(null);
+  if ((focus && !(atPanel() && focus.b > .8)) || held || panel || !entered || swap) return setHover(null);
   const c = locked || !mouse ? { x: 0, y: 0 } : { x: mouse.x / W * 2 - 1, y: 1 - mouse.y / H * 2 }; if (!locked && mouse && mouse.ui) return setHover(null);
   camera.updateMatrixWorld(); ray.setFromCamera(c, camera); let o = null;
-  for (const h of ray.intersectObjects([ME.g, ...TOOLS.hits.filter(x => x.parent.visible), ...free.filter(f => f.no).map(f => f.m)], true)) { const p = h.object.userData.part; if (p === 'made' || p === 'rack') { o = h.object; break; } if (ME.cutZ !== null && h.point.z > ME.cutZ + .002 && !ME.whole(h.object)) continue; if (!h.object.visible || !p || p === 'guard' || !INFO[p]) continue; if (ME.isX && h.object.userData.group && h.object.material.transparent) continue; o = h.object; break; }
-  setHover(o);
+  const near = CT ? ray.intersectObjects(CT.pickable, false)[0] : null, zone = near && near.object.userData.part === 'screen' ? tp.at(near.uv) : null; if (tp) tp.over = zone ? zone.id : null; hovZ = zone;
+  for (const h of ray.intersectObjects([ME.g, ...TOOLS.hits.filter(x => x.parent.visible), ...free.filter(f => f.no).map(f => f.m)], true)) { const p = h.object.userData.part; if (near && near.distance < h.distance + .03) { o = near.object; break; } if (p === 'screen' || p === 'btn') continue; if (p === 'made' || p === 'rack') { o = h.object; break; } if (ME.cutZ !== null && h.point.z > ME.cutZ + .002 && !ME.whole(h.object)) continue; if (!h.object.visible || !p || p === 'guard' || !INFO[p]) continue; if (ME.isX && h.object.userData.group && h.object.material.transparent) continue; o = h.object; break; }
+  if (!o && near) o = near.object; if (atPanel() && o && !['btn', 'screen'].includes(o.userData.part)) o = null; setHover(o); if (o && (o.userData.part === 'screen' || o.userData.part === 'btn')) $('look').textContent = nameOf(o);
 }
 function setHover(m) {
+  if (m && !locked && mouse && !touch) { $('prompt').style.left = clamp(mouse.x, 110, W - 110) + 'px'; $('prompt').style.top = Math.min(mouse.y + 28, H - 46) + 'px'; }
   if (m === hovM) return; if (hovM && hovM.material.emissive && hovM.userData.e) { hovM.material.emissive.copy(hovM.userData.e); hovM.material.emissiveIntensity = hovM.userData.ei; }
   hovM = m; hov = m ? m.userData.part : null;
-  if (m && m.material.emissive && hov !== 'melt' && hov !== 'made') { m.userData.e = m.material.emissive.clone(); m.userData.ei = m.material.emissiveIntensity; m.material.emissive.copy(outline); m.material.emissiveIntensity = .16; }
-  $('prompt').classList.toggle('on', !!hov); if (hov) { $('look').textContent = hov === 'rack' ? 'Fit this mould: ' + PRODUCTS[m.userData.k].name : hov === 'made' ? `Pick up part no. ${m.userData.free.no}` : hov === 'hmi' ? 'Use the control panel' : hov === 'guardframe' && m.userData.group === 'door' ? (sim.doorTo ? 'Close the guard door' : 'Open the guard door') : INFO[hov].name; }
+  if (m && m.material.emissive && hov !== 'melt' && hov !== 'made' && hov !== 'btn') { m.userData.e = m.material.emissive.clone(); m.userData.ei = m.material.emissiveIntensity; m.material.emissive.copy(outline); m.material.emissiveIntensity = .16; }
+  const pr = $('prompt').style, free = !locked && mouse && !touch; pr.left = free ? clamp(mouse.x, 110, W - 110) + 'px' : ''; pr.top = free ? Math.min(mouse.y + 28, H - 46) + 'px' : ''; $('prompt').classList.toggle('on', !!hov); if (hov && hov !== 'btn' && hov !== 'screen') { $('look').textContent = hov === 'rack' ? 'Fit this mould: ' + PRODUCTS[m.userData.k].name : hov === 'made' ? `Pick up part no. ${m.userData.free.no}` : hov === 'hmi' ? 'Use the control panel' : hov === 'guardframe' && m.userData.group === 'door' ? (sim.doorTo ? 'Close the guard door' : 'Open the guard door') : INFO[hov].name; }
   canvas.style.cursor = hov ? 'pointer' : 'grab';
 }
 function act() {
-  if (focus || panel || held) return; if (!hov) return; if (hov === 'made') return hold(hovM.userData.free); if (hov === 'rack') return changeTo(hovM.userData.k); if (hov === 'hmi') { fly('hmi'); openPanel(true); return; }
+  if ((focus && !atPanel()) || panel || held) return; if (!hov) return; if (hov === 'btn') { click(); return CT.press(hovM.userData.b); } if (hov === 'screen') { if (!reachable()) return stepUp(); if (hovZ) { click(); tp.press(hovZ); scrT = -1; } return; } if (hov === 'made') return hold(hovM.userData.free); if (hov === 'rack') return changeTo(hovM.userData.k); if (hov === 'hmi') return stepUp();
   if (hovM.userData.group === 'door') return toggleDoor(); openCard(hov);
 }
+function stepUp() { fly('hmi'); if (document.pointerLockElement) document.exitPointerLock(); document.body.classList.add('atpanel'); }
+/* a short tick, so that a button feels like one */
+let snd = null; function click() { try { snd = snd || new (window.AudioContext || window.webkitAudioContext)(); const t = snd.currentTime, o = snd.createOscillator(), v = snd.createGain(); o.type = 'square'; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(260, t + .03); v.gain.setValueAtTime(.05, t); v.gain.exponentialRampToValueAtTime(.0005, t + .05); o.connect(v).connect(snd.destination); o.start(t); o.stop(t + .06); } catch { /* no sound then */ } }
 function fly(id) {
+  document.body.classList.remove('atpanel');
   const v = VIEW[id]; const o = focus; focus = { id, v, p0: camera.position.clone(), q0: camera.quaternion.clone(), b: 0, oy: 0, op: 0, zoom: 1, z0: o ? o.z0 : ME.cutZ }; setHover(null);
 }
 /* front and back of a part, so that the slider cuts through it from face to face */
@@ -523,15 +532,15 @@ function figs() {
   const p = INFO[id]; if (p) $('cFigs').innerHTML = [...(p.fig(cached) || []), ...(id === 'melt' || id === 'skin' ? [['Shown at', ME.R.p.k.toFixed(1) + '× real size']] : [])].map(row).join('') + '<div class="src"><b>Calculated</b> values. The shape of the part is schematic.</div>';
 }
 const step = d => { if (!focus) return; const i = ORDER.indexOf(focus.id); openCard(ORDER[(i + d + ORDER.length) % ORDER.length]); };
-function closeCard() { const was = held; letGo(); if (watch) { watch = null; ghost(false); document.body.classList.remove('film'); } if (!focus && !was) return; const z = focus ? focus.z0 : null; focus = null; if (z === null) { if (cutTo !== null) cutIt(null); } else { span = [.95, -.78]; cutIt(z); } $('card').classList.remove('on'); document.body.classList.remove('focus'); back(); }
+function closeCard() { const was = held; letGo(); if (watch) { watch = null; ghost(false); document.body.classList.remove('film'); } if (!focus && !was) return; const z = focus ? focus.z0 : null; focus = null; if (z === null) { if (cutTo !== null) cutIt(null); } else { span = [.95, -.78]; cutIt(z); } $('card').classList.remove('on'); document.body.classList.remove('focus', 'atpanel'); back(); }
 /* hand the keyboard and mouse back to walking after a menu */
 function back() { if (document.activeElement && document.activeElement !== canvas) document.activeElement.blur(); canvas.focus({ preventScroll: true }); mouse = null; edge = 0; if (everLocked) lock(); }
-function openPanel(on) { if (swap && on) return; panel = on; $('panel').classList.toggle('on', on); document.body.classList.toggle('panel', on); if (on && document.pointerLockElement) document.exitPointerLock(); if (!on && focus && focus.id === 'hmi' && !$('card').classList.contains('on')) closeCard(); else if (!on && !focus) back(); }
+function openPanel(on) { if (swap && on) return; panel = on; $('panel').classList.toggle('on', on); document.body.classList.toggle('panel', on); if (on && document.pointerLockElement) document.exitPointerLock(); if (!on && atPanel()) canvas.focus({ preventScroll: true }); else if (!on && !focus) back(); }
 function setX(on) { if (swap && on) return; if (on && cutTo !== null) { cutIt(null); cutNow = null; } ME.xray(on); $('xBtn').classList.toggle('on', on); }
 let tt = 0; function toast(s) { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 3600); }
 function enter() { entered = true; $('intro').classList.add('gone'); document.body.classList.add('in'); canvas.focus({ preventScroll: true }); lock(); }
 
-$('skipBtn').onclick = endSwap; $('cClose').onclick = closeCard; $('cPrev').onclick = () => step(-1); $('cNext').onclick = () => step(1);
+$('skipBtn').onclick = endSwap; $('backBtn').onclick = closeCard; $('menuBtn').onclick = () => { const m = document.body.classList.toggle('menu'); $('menuBtn').textContent = m ? 'Hide menu' : 'Menu'; }; if (touch) document.body.classList.add('menu', 'touch'); $('cClose').onclick = closeCard; $('cPrev').onclick = () => step(-1); $('cNext').onclick = () => step(1);
 $('runBtn').onclick = start; $('pStart').onclick = start; $('panelBtn').onclick = () => openPanel(!panel); $('prodBtn').onclick = () => { openPanel(true); $('panel').scrollTop = 0; }; $('panelClose').onclick = () => openPanel(false);
 $('xBtn').onclick = () => setX(!ME.isX); $('doorBtn').onclick = toggleDoor; $('partsBtn').onclick = () => openCard(focus ? focus.id : 'mould-core'); $('cutBtn').onclick = toggleCut; $('watchBtn').onclick = watchOne; $('cTake').onclick = takeOut;
 $('lastBtn').onclick = () => { const f = [...free].reverse().find(x => x.no); f ? hold(f) : toast('No part yet. Press "Watch a part being made" or start the machine.'); };
@@ -546,7 +555,7 @@ document.querySelectorAll('#bar button').forEach(b => b.addEventListener('click'
 
 /* ------------------------------------------------------------ status text */
 const SAY = {
-  IDLE: () => 'Walk to the control panel beside the yellow door and press START.', CLOSING: () => 'The toggle straightens and locks the mould shut.',
+  IDLE: () => 'Walk up to the control panel beside the yellow door and press the green START button.', CLOSING: () => 'The toggle straightens and locks the mould shut.',
   FILLING: r => `The screw pushes melt into the cavity. Pressure climbs to ${(r.p_gate / 1e6).toFixed(1)} MPa.`, PACKING: r => `${(r.p_hold / 1e6).toFixed(0)} MPa is held to make up for shrinkage.`,
   COOLING: r => r.limit === 'screw' && sim.f * r.t_rest + r.t_pack > r.t_cool ? 'Cold enough, but the mould waits: the screw is still loading the next shot.' : `The ${(r.geo.h * 1000).toFixed(1)} mm wall needs ${r.t_cool.toFixed(2)} s from the end of filling to reach ${r.T_eject} °C. The screw loads the next shot meanwhile.`, EJECTION: () => 'The mould opens. ' + making().eject
 };
@@ -554,7 +563,7 @@ let hudT = -1;
 function hud(r, Tn, now) {
   if (now - hudT < .12) return; hudT = now; $('stage').textContent = swap ? 'MOULD CHANGE' : guardOpen() ? 'GUARD OPEN' : sim.stage === 'IDLE' ? 'READY' : sim.stage + (sim.run || sim.mode === 'man' ? '' : ' (paused)'); $('stage').dataset.s = swap ? 'SWAP' : guardOpen() ? 'GUARD' : sim.stage;
   const say = swap ? swap.say : guardOpen() ? 'The machine cannot run until the door is closed.' : sim.mode === 'man' ? hint(r) : watch && watch.f ? 'Following your part along the conveyor.' : watch && watch.shut ? { FILLING: 'The front half of the mould is hidden here. Melt runs in from the centre, shown slowed down.', PACKING: SAY.PACKING(r), COOLING: `The heat leaves through the steel: ${sim.T.toFixed(0)} °C now, out at ${r.T_eject} °C.`, EJECTION: making().eject }[sim.stage] || SAY[sim.stage](r) : SAY[sim.stage](r); $('clock').textContent = say; $('mHint').textContent = say; const T = r.t_cycle; $('prog').style.width = (swap ? 100 * swap.done : sim.stage === 'IDLE' || sim.mode === 'man' ? 0 : 100 * sim.t / T) + '%'; $('hT0').textContent = r.T_mould + ' °C'; $('hT1').textContent = r.T_melt + ' °C';
-  $('doorBtn').textContent = sim.doorTo ? 'Close guard' : 'Open guard';
+  live.say = say; $('doorBtn').textContent = sim.doorTo ? 'Close guard' : 'Open guard';
   $('readout').innerHTML = [['Part temperature', Tn.toFixed(0), '°C'], ['Filling pressure', (r.p_gate / 1e6).toFixed(1), 'MPa'], ['Clamp force', r.F_clamp_t.toFixed(1), 't'], ['Cooling time', r.t_cool.toFixed(2), 's'], ['Cycle time', r.t_cycle.toFixed(2), 's'], ['Output', r.shotsPerHour.toFixed(0), '/h'], ['Shrinkage', (r.S_l * 100).toFixed(2), '%'], ['Filling time', r.t_fill.toFixed(2), 's'], ['Parts made', sim.made, '']].map(([a, b, c]) => `<div class="rd"><span>${a}</span><b>${b}<i>${c}</i></b></div>`).join('') + '<div class="src"><b>Calculated</b> by the solver. The machine and hall are a schematic model.</div>';
   const bad = r.flags.filter(f => f.level === 'bad' || f.level === 'warn'); $('alarm').innerHTML = bad.slice(0, 2).map(b => `<div class="al ${b.level}">${b.msg}</div>`).join(''); if (focus && $('card').classList.contains('on')) figs();
 }
@@ -563,7 +572,7 @@ function hud(r, Tn, now) {
 let floor = null, last = 0, slow = 0, frames = 0;
 function frame(ts, once) {
   const raw = last ? (ts - last) / 1000 : 0, dt = Math.min(.09, raw); last = ts; const now = ts / 1000, r = solve();
-  if (entered && !focus && !panel && !held) walk(dt); const Tn = drive(r, dt); moveCut(dt); place(dt); hover(); screen(r, Tn, now); hud(r, Tn, now);
+  if (entered && !focus && !panel && !held) walk(dt); const Tn = drive(r, dt); moveCut(dt); place(dt); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
   camera.updateMatrixWorld(); floor.update(renderer, scene, camera); renderer.render(scene, camera);
   if (!once) { frames++; slow += raw; if (frames === 50) { const a = slow / 50; if (a > .034 && ratio > .7) { ratio = Math.max(.7, ratio * .78); size(); } else if (a > .034 && floor.on) { floor.on = false; floor.u.kR.value = 0; } frames = 0; slow = 0; } requestAnimationFrame(frame); }
 }
@@ -574,14 +583,14 @@ async function boot() {
   /* the hall lights the machines: capture it from where the machine stands */
   const es = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer); es.add(hall); const fl = new THREE.Mesh(floor.mesh.geometry, new THREE.MeshBasicMaterial({ map: T.floor })); es.add(fl);
   const grp = new THREE.Group(); grp.add(hall, fl); grp.position.set(0, -1.7, -2.5); es.add(grp); const env = pm.fromScene(es, 0, .1, 60).texture; scene.add(hall); scene.environment = env;
-  scene.add(floor.mesh); const props = buildProps(T, scene); ME = buildMachines(T, renderer, scene); build(cached); portraits(); TOOLS = buildTooling(ME.M, scene, KEYS, Object.fromEntries(KEYS.map(k => [k, signOf(k)])), props.blob); fitted();
+  scene.add(floor.mesh); const props = buildProps(T, scene); ME = buildMachines(T, renderer, scene); build(cached); portraits(); TOOLS = buildTooling(ME.M, scene, KEYS, Object.fromEntries(KEYS.map(k => [k, signOf(k)])), props.blob); fitted(); tp = new Touch(ME.screen.cv, ME.screen.tex, A); CT = buildControls(ME, scene, props.blob, A);
   for (const z of [0, -8.5, -17]) { const l = [props.blob(-.7, z, 6.3, 1.75, .95), props.blob(2.4, z, 2.7, 1.75, .8)]; props.blob(-.98, z + 1.4, .9, 1.4, .5); if (!z) under = l.map(m => [m.material, m.material.opacity]); }
   crateBox = new THREE.Mesh(crateGeo(.6, .3, .42), props.crateMat); crateBox.position.set(Xp, .004, 2.13); crateBox.castShadow = crateBox.receiveShadow = true; crateBox.n = 0; scene.add(crateBox); props.blob(Xp, 2.13, .7, .5, .8);
   scene.add(new THREE.HemisphereLight(0xffffff, 0xc9c5bd, .55)); const sun = new THREE.DirectionalLight(0xfff3e0, 1.15); sun.position.set(-7, 11, 7.5); sun.target.position.set(0, 0, -1); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 30 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 5; scene.add(sun, sun.target);
   setX(false); sync(); ME.solid(0); camera.position.set(0, 1.7, 3); camera.updateMatrixWorld(); renderer.compile(scene, camera); ME.solid(null);
   const h = new URLSearchParams(location.hash.slice(1)).get('part'); if (h && VIEW[h]) $('go').addEventListener('click', () => setTimeout(() => openCard(h), 60)); $('go').disabled = false; $('go').textContent = 'Walk in'; $('intro').classList.add('ready');
-  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
+  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, A, get CT() { return CT; }, get tp() { return tp; }, stepUp, act, get hovZ() { return hovZ; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
   else requestAnimationFrame(frame);
 }
 boot().catch(e => { console.error(e); $('go').textContent = 'Could not load'; $('err').textContent = String(e.message || e); });
