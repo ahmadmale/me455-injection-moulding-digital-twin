@@ -3,11 +3,11 @@
 ME455 - Simplified Physics-Based Digital Twin for Injection Molding
 tools/validate.py
 
-Recomputes the reference case in tools/reference_case.json with the same
+Recomputes the reference cases in tools/reference_*.json with the same
 equations the browser model uses, prints the result, and checks it against
 the stored expected values.
 
-    python3 tools/validate.py          # run the reference case
+    python3 tools/validate.py          # run the reference cases (a disc lid and a cup)
     python3 tools/validate.py --write  # regenerate the expected values
 
 No third-party packages are needed: standard library only.
@@ -16,7 +16,7 @@ import json, math, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MATS = json.load(open(os.path.join(ROOT, "data", "materials.json")))["materials"]
-REF  = os.path.join(ROOT, "tools", "reference_case.json")
+REFS = [os.path.join(ROOT, "tools", f) for f in ("reference_case.json", "reference_cup.json")]
 
 
 # ---- models (mirror of js/physics.js) --------------------------------
@@ -32,6 +32,9 @@ def cavity(geo):
     if geo["type"] == "disc":
         R, h = geo["R"], geo["h"]
         return math.pi * R * R * h, math.pi * R * R, R
+    if geo["type"] == "cup":
+        R, H, h = geo["R"], geo["H"], geo["h"]
+        return (math.pi * R * R + 2 * math.pi * R * H) * h, math.pi * R * R, R + H
     L, W, h = geo["L"], geo["W"], geo["h"]
     return L * W * h, L * W, L
 
@@ -50,6 +53,14 @@ def filling(mat, geo, T_melt, t_fill, Cf):
         gdot = K / R
         p_gate = (2 * m / h) * K ** n * R ** (1 - n) / (1 - n)
         F = ((1 - n) / (3 - n)) * math.pi * R * R * p_gate
+    elif geo["type"] == "cup":                      # base (disc) and wall (strip) in series
+        R, H = geo["R"], geo["H"]
+        K = (2 * n + 1) * Q / (n * math.pi * h * h)
+        gdot = K / R
+        base = (2 * m / h) * K ** n * R ** (1 - n) / (1 - n)
+        wall = (2 * H / h) * m * gdot ** n
+        p_gate = base + wall
+        F = math.pi * R * R * (wall + ((1 - n) / (3 - n)) * base)
     else:
         W, L = geo["W"], geo["L"]
         gdot = (2 * (2 * n + 1) / n) * Q / (W * h * h)
@@ -118,7 +129,7 @@ def solve(case):
 
 
 # ---- runner -----------------------------------------------------------
-def main():
+def run(REF):
     ref = json.load(open(REF))
     out = solve(ref["case"])
 
@@ -143,7 +154,7 @@ def main():
     if "--write" in sys.argv:
         ref["expected"] = out
         json.dump(ref, open(REF, "w"), indent=2)
-        print("\n  expected values rewritten to tools/reference_case.json")
+        print("\n  expected values rewritten to", os.path.relpath(REF, ROOT))
         return 0
 
     print("\n  RESULT:", "all values reproduce the stored reference." if ok
@@ -152,4 +163,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(max([run(f) for f in REFS]))

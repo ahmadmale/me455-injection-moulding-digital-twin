@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { exterior, interior, pose, rbox, cyl, merge } from './machine.js';
+import { exterior, interior, pose, rbox, cyl, merge, toolBlock, TOOL_X, AX } from './machine.js';
 import { depthMaps, skinMaterial } from './skin.js';
 import { Cut, cutTwin, Faces } from './cut.js';
 
@@ -19,13 +19,13 @@ const PART_OF = { bed: 'bed', drive: 'cabinet', cover: 'cover', post: 'guardfram
 const SEE_THROUGH = ['cover', 'post', 'door', 'barrel', 'heater', 'throat', 'motor'];
 
 export async function loadTextures(onStep) {
-  const names = ['front', 'back', 'ends', 'wallL', 'wallR', 'endwall', 'roof', 'floor', 'cav', 'core', 'ficus', 'palm', 'pot1', 'pot2', 'crate', 'blob'];
+  const names = ['front', 'back', 'ends', 'wallL', 'wallR', 'endwall', 'roof', 'floor', 'cav', 'core', 'ficus', 'palm', 'pot1', 'pot2', 'crate', 'blob', 'steel', 'bench'];
   const L = new THREE.TextureLoader(); let n = 0; const T = {};
   await Promise.all(names.map(async k => {
     const t = await L.loadAsync('assets/world/' + k + '.webp');
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; T[k] = t; onStep(++n / names.length);
   }));
-  T.floor.wrapS = T.floor.wrapT = THREE.RepeatWrapping;
+  for (const k of ['floor', 'steel']) T[k].wrapS = T[k].wrapT = THREE.RepeatWrapping;
   return T;
 }
 
@@ -205,14 +205,15 @@ export function buildMachines(T, renderer, scene) {
   const ext = exterior(), depth = depthMaps(renderer, Object.values(ext));
   const std = (color, metalness, roughness, o = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, ...o });
   const C = new Cut(), basic = c => new THREE.MeshBasicMaterial({ color: c });
-  const M = { cut: C, chrome: std(0xe2e6ea, 1, .13), dark: std(0x3b424d, .35, .45), platen: std(0x565d66, .55, .42), cast: std(0x6d747d, .6, .42), link: std(0xa6adb4, .75, .34), tool: std(0xa9adb1, .85, .34), tool2: std(0xbfc3c6, .9, .27), tool2b: std(0xc6cacd, .92, .2), tool2a: std(0xbfc3c6, .9, .27), insert: std(0xd4d8db, .95, .14),
-    faceCav: std(0xffffff, .35, .32, { map: T.cav }), faceCore: std(0xffffff, .35, .32, { map: T.core }), brass: std(0xc79c4e, .95, .28), steel: std(0x9a9ea3, .9, .35), screw: std(0xc4c8cc, .95, .24), pin: std(0xe2e6ea, 1, .13), pinB: std(0xe2e6ea, 1, .13),
+  const M = { cut: C, chrome: std(0xe2e6ea, 1, .13), dark: std(0x3b424d, .35, .45), platen: std(0x565d66, .55, .42), cast: std(0x6d747d, .6, .42), link: std(0xa6adb4, .75, .34), tool: std(0xd0d4d8, .85, .34), tool2: std(0xe8ecef, .9, .27), tool2b: std(0xeef1f3, .92, .2), tool2a: std(0xe8ecef, .9, .27), insert: std(0xd4d8db, .95, .14),
+    faceCav: std(0xffffff, .35, .32, { map: T.cav }), faceCore: std(0xffffff, .35, .32, { map: T.core }), brass: std(0xc79c4e, .95, .28), steel: std(0x9a9ea3, .9, .35), screw: std(0xc4c8cc, .95, .24), pin: std(0xe2e6ea, 1, .13), pinB: std(0xe2e6ea, 1, .13), ring: std(0xc08a45, .9, .3), yellow: std(0xf2b90c, .1, .45),
     hoseBlue: std(0x1f5fc4, 0, .38), hoseRed: std(0xc02418, 0, .38), belt: std(0x256b45, 0, .75), alu: std(0xc3c7ca, .8, .38), cAlu: std(0xc3c7ca, .8, .38), cDark: std(0x3b424d, .35, .45), lamp: basic(0xffffff),
     water: basic(0x3fa9ff), glass: std(0xdfeef2, 0, .04, { transparent: true, opacity: .1, depthWrite: false, envMapIntensity: 1.6 }),
     melt: basic(0xff8a2a), runny: basic(0xff8a2a), bore: basic(0xff8a2a), throat: basic(0xefe9dc), pellet: std(0xf1ece0, 0, .4), copper: std(0xc4713a, .85, .35), steelB: std(0x8f959b, .85, .4), cast2: std(0x7d848c, .5, .45), red: std(0xb8281e, .1, .4), blue: std(0x2d5c94, .15, .45), oil: std(0x9a6a1c, 0, .15), grey: std(0xc9ccd0, .15, .5), panel: std(0xe6e7e4, .05, .6), blackS: std(0x24272c, .1, .5), led: basic(0x37e08a), pcb: std(0x14663f, .1, .45) };
+  for (const k of ['tool', 'tool2', 'tool2a', 'tool2b']) { M[k].map = T.steel; M[k].ground = true; } M.bench = T.bench;
   /* how each of them looks where it is cut. A higher level wins where solids overlap */
   const NO = { never: true }, OPEN = { open: true }, CAPS = { chrome: { cap: 0xdfe3e7 }, dark: { cap: 0x6a7380 }, platen: { cap: 0x8b939c }, cast: { cap: 0x949ba3 }, link: { cap: 0xb9c0c7 }, tool: { cap: 0xb4bbc2 }, tool2: { cap: 0xc9cfd5 }, tool2b: { cap: 0xc4cad1 }, tool2a: { cap: 0xc4cad1, nat: true }, insert: { cap: 0xa9bccd, lvl: 2 },
-    faceCav: OPEN, faceCore: OPEN, brass: { cap: 0xd9b463, lvl: 3 }, steel: { cap: 0xb0a99a, lvl: 1 }, screw: NO, pin: NO, belt: NO, cAlu: NO, cDark: NO, lamp: OPEN, glass: OPEN, pinB: { cap: 0xe6eaee, lvl: 5 },
+    faceCav: OPEN, faceCore: OPEN, brass: { cap: 0xd9b463, lvl: 3 }, steel: { cap: 0xb0a99a, lvl: 1 }, screw: NO, pin: NO, belt: NO, cAlu: NO, cDark: NO, lamp: OPEN, glass: OPEN, pinB: { cap: 0xe6eaee, lvl: 5 }, ring: { cap: 0xd9a45c, lvl: 3 },
     hoseBlue: { cap: 0x4a86e0, mode: 'flat', lvl: 2 }, hoseRed: { cap: 0xe05548, mode: 'flat', lvl: 2 }, alu: { cap: 0xcfd3d6 }, water: { cap: 0x4db4ff, mode: 'flat', lvl: 4 }, pellet: OPEN, melt: { cap: 0xff8a2a, mode: 'flat', lvl: 6 }, runny: { cap: 0xff8a2a, mode: 'flat', lvl: 6 }, bore: { mode: 'bore', lvl: 3 }, throat: { mode: 'bore', lvl: 2 }, copper: { cap: 0xd98a50, lvl: 3 }, steelB: { cap: 0xa9afb5, lvl: 4 }, cast2: { cap: 0x9aa1a8, lvl: 2 }, red: { cap: 0xd4564c, lvl: 2 }, blue: { cap: 0x6f97c4, lvl: 1 }, oil: { cap: 0xb98a35, mode: 'flat', lvl: 2 }, grey: { cap: 0xd5d8db, lvl: 1 }, panel: { cap: 0xe6e7e4, mode: 'flat' }, blackS: { cap: 0x3a3e44, mode: 'flat', lvl: 1 }, led: { cap: 0x37e08a, mode: 'flat' }, pcb: { cap: 0x1f7d50, mode: 'flat' } };
   const capOf = new Map(Object.entries(CAPS).map(([k, o]) => [M[k], o]));
   const tex = T, all = [];
@@ -258,7 +259,44 @@ export function buildMachines(T, renderer, scene) {
   return me;
 }
 
+/* the mould rack, the overhead crane that carries the moulds, and the table where one
+   sample of every product ends up. signs: one picture per product */
+export const RACK = { x: -5.6, z: 4.3 }, TABLE = { x: 4.55, z: 3.75, h: .86 };
+export function buildTooling(M, scene, keys, signs, blob) {
+  const g = new THREE.Group(); scene.add(g); const std = (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
+  const add = (l, m, to = g) => { const q = new THREE.Mesh(Array.isArray(l) ? merge(l) : l, m); q.castShadow = q.receiveShadow = true; to.add(q); return q; };
+  const blue = std(0x1f4f9c, .2, .45), orange = std(0xe06a1b, .1, .5), steel = std(0x9ba1a8, .7, .4), yellow = std(0xf0b400, .1, .5), dark = std(0x2c3138, .4, .5), black = std(0x1b1e22, .3, .6), wood = std(0xb98f5d, 0, .7);
+  /* rack: two shelves, three bays, facing the machine */
+  const { x: rx, z: rz } = RACK, zs = [-1.52, -.51, .51, 1.52], hs = [.20, 1.34];
+  add(zs.flatMap(z => [-.42, .42].map(x => rbox(rx + x - .04, rx + x + .04, 0, 2.5, rz + z - .035, rz + z + .035, .006))), blue);
+  add([...hs, 2.42].flatMap(y => [-.42, .42].map(x => rbox(rx + x - .03, rx + x + .03, y - .13, y - .02, rz - 1.5, rz + 1.5, .006))), orange);
+  add(hs.map(y => rbox(rx - .43, rx + .43, y - .02, y, rz - 1.5, rz + 1.5, 0)), steel);
+  add(hs.flatMap(y => Array.from({ length: 15 }, (_, i) => cyl('z', .012, rz - 1.47, rz + 1.47, rx - .40 + i * .057, y + .002, 8))), steel);
+  blob(rx, rz, 1.1, 3.4, .85);
+  const slot = k => { const i = keys.indexOf(k); return new THREE.Vector3(rx, hs[i < 3 ? 1 : 0] + .012 + .424, rz + (1 - i % 3) * 1.015); };
+  const blocks = {}, hits = [], hm = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  for (const k of keys) { const b = toolBlock(M, new THREE.MeshBasicMaterial({ map: signs[k] })); b.position.copy(slot(k)); b.rotation.y = Math.PI / 2; g.add(b); blocks[k] = b; const h = new THREE.Mesh(new THREE.BoxGeometry(.8, .9, .8), hm); h.userData.part = 'rack'; h.userData.k = k; b.add(h); hits.push(h); }
+  /* overhead travelling crane */
+  add([-10.05, 10.05].map(x => rbox(x - .11, x + .11, 5.62, 5.92, HALL.z0 + .3, HALL.z1 - .3, .01)), yellow);
+  const bridge = new THREE.Group(), cart = new THREE.Group(); g.add(bridge); bridge.add(cart);
+  add([rbox(-10.1, 10.1, 5.98, 6.34, -.15, .15, .01)], yellow, bridge); add([-10.05, 10.05].map(x => rbox(x - .14, x + .14, 5.93, 6.12, -.8, .8, .02)), dark, bridge);
+  add([rbox(-.34, .34, 5.62, 5.96, -.24, .24, .03), cyl('x', .13, -.52, -.34, 5.8, 0, 24)], dark, cart); add([rbox(-.12, .16, 5.70, 5.88, .24, .262, .01)], yellow, cart);
+  const rope = add([cyl('y', .008, 0, 1, -.05, 0, 8), cyl('y', .008, 0, 1, .05, 0, 8)], black, cart), hook = new THREE.Group(); cart.add(hook);
+  add([rbox(-.09, .09, 0, .16, -.05, .05, .02)], yellow, hook); add(new THREE.TorusGeometry(.045, .013, 10, 24, 4.6).rotateZ(-.7).translate(0, -.05, 0), steel, hook);
+  const sling = add([-1, 1].map(s => { const c = new THREE.CylinderGeometry(.008, .008, .40, 8); c.rotateZ(s * .415); c.translate(s * .08, -.25, 0); return c; }), black, hook);
+  /* y: height of the hook; loaded: the slings show */
+  const crane = (x, y, z, turn, loaded) => { bridge.position.z = z; cart.position.x = x; hook.position.y = y; hook.rotation.y = turn; sling.visible = loaded; rope.position.y = y + .15; rope.scale.y = Math.max(.01, 5.65 - y - .15); };
+  crane(rx + 1.1, 4.4, rz, Math.PI / 2, false);
+  /* sample table */
+  const T = TABLE; add([rbox(T.x - 1.0, T.x + 1.0, T.h - .035, T.h, T.z - .28, T.z + .28, .008)], wood); { const q = add(new THREE.PlaneGeometry(1.984, .544).rotateX(-Math.PI / 2).translate(T.x, T.h + .0008, T.z), new THREE.MeshStandardMaterial({ map: M.bench, roughness: .6 })); q.castShadow = false; } add([-.94, .94].flatMap(x => [-.23, .23].map(z => rbox(T.x + x - .025, T.x + x + .025, 0, T.h - .035, T.z + z - .025, T.z + z + .025, .004))), steel); add([rbox(T.x - .94, T.x + .94, .2, .23, T.z - .22, T.z + .22, .004)], steel); blob(T.x, T.z, 2.1, .8, .7);
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64; const q = c.getContext('2d'); q.fillStyle = '#16273b'; q.fillRect(0, 0, 512, 64); q.fillStyle = '#fff'; q.font = '700 32px Inter,Arial,sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('One sample of every product', 256, 34); const ct = new THREE.CanvasTexture(c); ct.colorSpace = THREE.SRGBColorSpace;
+  const sg = new THREE.Mesh(new THREE.PlaneGeometry(.72, .09), new THREE.MeshBasicMaterial({ map: ct })); sg.position.set(T.x, T.h - .10, T.z + .284); g.add(sg); add(rbox(T.x - .37, T.x + .37, T.h - .15, T.h - .05, T.z + .27, T.z + .282, 0), dark);
+  const spot = k => new THREE.Vector3(T.x + (keys.indexOf(k) - 2.5) * .325, T.h + .002, T.z);
+  return { g, slot, blocks, hits, crane, spot, home: new THREE.Vector3(TOOL_X, AX, 0) };
+}
+
 export const BLOCKERS = [
+  { x0: RACK.x - .5, x1: RACK.x + .5, z0: RACK.z - 1.6, z1: RACK.z + 1.6 }, { x0: TABLE.x - 1, x1: TABLE.x + 1, z0: TABLE.z - .3, z1: TABLE.z + .3 },
   ...[0, -8.5, -17].flatMap(z => [{ x0: -3.75, x1: 3.75, z0: z - .95, z1: z + .97 }, { x0: -1.42, x1: -.44, z0: z + .9, z1: z + 2.55 }]),
   { x0: -5.6, x1: -4.2, z0: 1.2, z1: 2.2 }, { x0: -5.7, x1: -4.3, z0: -7.7, z1: -6.7 }, { x0: -5.8, x1: -4.4, z0: -15.9, z1: -14.9 },
   { x0: 6.1, x1: 7.1, z0: 4.1, z1: 5.5 }, { x0: 7.9, x1: 8.9, z0: 4.2, z1: 5.6 }, { x0: 7.8, x1: 8.8, z0: -12.2, z1: -10.8 }

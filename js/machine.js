@@ -9,12 +9,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { layout, outline, lid, pinSpots, plastic, dress } from './product.js';
+import { layout, outline, partGeo, pinSpots, plastic, dress, frontAt } from './product.js';
+import { cavitySteel, coreSteel, pocketR, turn } from './revolve.js';
 
 export const AX = 1.6;            /* height of the machine axis          */
 export const STROKE = 0.36;       /* mould opening                       */
 
 export const X0 = -0.98;                 /* parting line, mould closed          */
+const WATER = [-.27, -.175, .175, .27];   /* cooling lines, clear of the deepest cavities */
 const LINK = 0.80;                /* toggle link length                  */
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -43,6 +45,12 @@ function clean(g) {
   let q = g.index ? g.toNonIndexed() : g;
   for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k);
   return q;
+}
+/* ground steel: the photo is laid flat on every face, 0.55 m to a tile, whatever shape the block has */
+export function groundUV(g, s = 1 / .55) {
+  const q = clean(g), P = q.attributes.position, N = q.attributes.normal, uv = new Float32Array(P.count * 2);
+  for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), a = Math.abs(N.getX(i)), b = Math.abs(N.getY(i)), c = Math.abs(N.getZ(i)); uv.set(a >= b && a >= c ? [z * s, y * s] : b >= c ? [z * s, x * s] : [y * s + .37, x * s], i * 2); }
+  q.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return q;
 }
 export function merge(list) { return mergeGeometries(list.map(clean), false); }
 
@@ -154,7 +162,7 @@ export function exterior() {
 export function interior(M) {
   const g = new THREE.Group(), R = {};
   const mesh = (geo, mat, part, parent = g) => {
-    const m = new THREE.Mesh(Array.isArray(geo) ? merge(geo) : geo, mat);
+    let q = Array.isArray(geo) ? merge(geo) : geo; if (mat.map && mat.ground) q = groundUV(q); const m = new THREE.Mesh(q, mat);
     m.userData.part = part; m.castShadow = m.receiveShadow = true; parent.add(m); return m;
   };
   const bolts = (x, dir, ys, zs, r = .026) => ys.flatMap(y => zs.flatMap(z => [
@@ -202,7 +210,7 @@ export function interior(M) {
   /* cooling circuits: fittings and hoses on the operator side of each half */
   const cool = (x, parent, sgn) => {
     const f = [], blue = [], red = [];
-    [-.26, -.1, .06, .22].forEach((y, i) => {
+    WATER.forEach((y, i) => {
       f.push(cyl('z', .022, mz, mz + .05, x, AX + y, 6), cyl('z', .016, mz + .05, mz + .085, x, AX + y, 14));
       const h = tube([[x, AX + y, mz + .08], [x + sgn * .03, AX + y - .01, mz + .15], [x + sgn * .12, AX + y - .16, mz + .17], [x + sgn * .16, 1.12, mz + .12], [x + sgn * .16, .95, mz + .1]], .014, 30);
       (i % 2 ? red : blue).push(h);
@@ -211,7 +219,7 @@ export function interior(M) {
   };
   cool(-.86, g, 1); cool(-1.06, mov, -1);
   /* the drilled lines themselves, seen in x-ray */
-  R.lines = [-.26, -.1, .06, .22].flatMap(y => [[-.86, g], [-1.06, mov]].map(([x, p]) => {
+  R.lines = WATER.flatMap(y => [[-.86, g], [-1.06, mov]].map(([x, p]) => {
     const m = mesh(cyl('z', .013, -mz + .02, mz, x, AX + y, 14), M.water, 'cool', p); m.visible = false; m.castShadow = false; return m; }));
 
   /* ejector pins, driven by the ejector plate */
@@ -251,30 +259,43 @@ export function interior(M) {
   /* the moulded parts, the pockets they are made in and the feed system;
      rebuilt whenever the product or the number of cavities changes */
   R.parts = []; R.made = null; let made = [];
-  for (let i = 0; i < 4; i++) { const p = mesh(new THREE.BufferGeometry(), plastic(M.cut), 'melt', mov); p.visible = false; R.parts.push(p); }
+  for (let i = 0; i < 4; i++) { const p = mesh(new THREE.BufferGeometry(), plastic(M.cut), 'melt', mov); p.visible = false; p.userData.flat = p.material; p.userData.turned = plastic(M.cut, true); R.parts.push(p); }
   R.setProduct = (geo, n, code, flash) => {
     const p = layout(geo, n); if (R.made === p.key + code + !!flash) return; R.made = p.key + code + !!flash; R.p = p;
     made.forEach(m => { m.parent.remove(m); m.geometry.dispose(); }); made = []; const add = (...a) => { const m = mesh(...a); made.push(m); return m; };
-    const G = lid(p, flash), G2 = G.clone().rotateX(Math.PI);           /* the lower lids are gated from above */
-    R.parts.forEach((m, i) => { const c = p.at[i]; m.geometry = c && c.dir < 0 ? G2 : G; m.userData.cav = i + 1; if (c) { dress(m.material, p, code, i + 1, R.res); m.material.u.uSgn.value = c.dir; } });
+    const G = partGeo(p, flash), G2 = p.round ? G : G.clone().rotateX(Math.PI);           /* the lower lids are gated from above */
+    R.parts.forEach((m, i) => { const c = p.at[i]; m.material = m.userData.m0 = p.round ? m.userData.turned : m.userData.flat; m.geometry = c && c.dir < 0 ? G2 : G; m.userData.cav = i + 1; if (c) { dress(m.material, p, code, i + 1, R.res); m.material.u.uSgn.value = c.dir; } });
     /* cavity side: real pockets, cut out of the plate and out of the painted face */
     const flat = (d, w, h, k) => { const s = new THREE.Shape(); s.moveTo(-w, -h); s.lineTo(w, -h); s.lineTo(w, h); s.lineTo(-w, h); s.closePath();
-      for (const c of p.at) { const q = new THREE.Path(); outline(p, d).forEach(([y, z], i) => { const X = k * (z + c.z), Y = y + c.y; i ? q.lineTo(X, Y) : q.moveTo(X, Y); }); q.closePath(); s.holes.push(q); } return s; };
+      for (const c of p.at) { const q = new THREE.Path(); (p.round ? Array.from({ length: 72 }, (_, j) => [Math.sin(j / 36 * Math.PI) * pocketR(p), Math.cos(j / 36 * Math.PI) * pocketR(p)]) : outline(p, d)).forEach(([y, z], i) => { const X = k * (z + c.z), Y = y + c.y; i ? q.lineTo(X, Y) : q.moveTo(X, Y); }); q.closePath(); s.holes.push(q); } return s; };
     const e = new THREE.ExtrudeGeometry(flat(-.0012, mz, my, -1), { depth: p.D + .0006, bevelEnabled: false, curveSegments: 1 }); e.rotateY(Math.PI / 2); e.translate(X0, AX, 0);
-    add(e, M.tool2a, 'mould-cav', g); add(rbox(X0 + p.D + .0006, -.79, AX - my, AX + my, -mz, mz, .004), M.tool2b, 'mould-cav', g);
+    add(e, M.tool2a, 'mould-cav', g); add(rbox(X0 + p.D + .0006, Math.max(-.79, X0 + p.D + .012), AX - my, AX + my, -mz, mz, .004), M.tool2b, 'mould-cav', g);
     const f = new THREE.ShapeGeometry(flat(-.0012, mz - .01, my - .01, 1)), P = f.attributes.position, U = f.attributes.uv;
     for (let i = 0; i < P.count; i++) U.setXY(i, .5 + P.getX(i) / (2 * mz - .02), .5 + P.getY(i) / (2 * my - .02));
     f.rotateY(-Math.PI / 2); f.translate(X0 - .0015, AX, 0); add(f, M.faceCav, 'mould-cav', g);
     /* core side: raised inserts that form the inside of the lid */
-    const ins = p.at.map(c => { const s = new THREE.Shape(); outline(p, p.T).forEach(([y, z], i) => { i ? s.lineTo(-z, y) : s.moveTo(-z, y); }); const x = new THREE.ExtrudeGeometry(s, { depth: p.D - p.T + .02, bevelEnabled: false }); x.rotateY(Math.PI / 2); x.translate(X0 - .02, AX + c.y, c.z); return x; });
-    ins.push(...p.at.map(c => cyl('x', p.hole.r, X0, X0 + p.D + .0004, AX + c.y + c.dir * p.hole.y, c.z, 28)));
-    add(ins, M.insert, 'mould-core', mov);
+    const ins = p.round ? [] : p.at.map(c => { const s = new THREE.Shape(); outline(p, p.T).forEach(([y, z], i) => { i ? s.lineTo(-z, y) : s.moveTo(-z, y); }); const x = new THREE.ExtrudeGeometry(s, { depth: p.D - p.T + .02, bevelEnabled: false }); x.rotateY(Math.PI / 2); x.translate(X0 - .02, AX + c.y, c.z); return x; });
+    if (!p.round) ins.push(...p.at.map(c => cyl('x', p.hole.r, X0, X0 + p.D + .0004, AX + c.y + c.dir * p.hole.y, c.z, 28)));
+    R.spin = []; R.ring = null; R.rack = null;
+    if (p.round) {
+      const cv = cavitySteel(p); add(p.at.map(c => cv.clone().translate(X0, AX + c.y, c.z)), M.tool2a, 'mould-cav', g);
+      const cr = coreSteel(p); for (const c of p.at) { const m = add(cr.clone(), M.insert, 'mould-core', mov); m.position.set(X0, AX + c.y, c.z); if (p.eject === 'unscrew') R.spin.push(m); }
+    } else add(ins, M.insert, 'mould-core', mov);
+    if (p.eject === 'ring' || p.eject === 'unscrew') {             /* a bronze ring round each core pushes on the rim */
+      const ri = p.inner[p.inner.length - 1][0] + .0006, ro = p.Rm + .012, rg = turn([[ri, -.016], [ro, -.016], [ro, -.0004], [ri, -.0004]], 72);
+      R.ring = add([...p.at.map(c => rg.clone().translate(X0, AX + c.y, c.z)), ...p.at.flatMap(c => [-1, 1].map(q => cyl('x', .006, -1.27, X0 - .015, AX + c.y, c.z + q * (p.Rm + .005), 10)))], M.ring, 'pin', mov);
+    }
+    if (p.eject === 'unscrew') {                                   /* each core has a gear on its tail; one rack turns them all */
+      const wheel = r => merge([cyl('x', r, -.012, .012, 0, 0, 40), ...Array.from({ length: 22 }, (_, i) => new THREE.BoxGeometry(.024, .009, .0065).translate(0, r + .003, 0).rotateX(i / 22 * 2 * Math.PI))]);
+      for (const c of p.at) { const q = add([wheel(.052).translate(-1.20 - X0, 0, 0), cyl('x', .020, -1.23 - X0, -.018, 0, 0, 24)], M.brass, 'mould-core', mov); q.position.set(X0, AX + c.y, c.z); R.spin.push(q); }
+      R.rack = add([...new Set(p.at.map(c => c.z))].flatMap(z => [rbox(-1.212, -1.188, AX - .44, AX + .44, z + .060, z + .078, .002), ...Array.from({ length: 58 }, (_, i) => rbox(-1.212, -1.188, AX - .43 + i * .015, AX - .423 + i * .015, z + .054, z + .061, 0))]), M.pinB, 'mould-core', mov);
+    }
     /* ejector pins, ending flush under the lid */
-    R.pins = add([...p.at.flatMap(c => pinSpots(p).map(([y, z]) => cyl('x', .0065, -1.27, X0 + p.D - p.T - .0002, AX + c.y + c.dir * y, c.z + c.dir * z, 12))), cyl('x', .006, -1.27, X0 - .004, AX, 0, 12)], M.pin, 'pin', mov);
+    R.pins = add([...p.at.flatMap(c => pinSpots(p).map(([y, z]) => cyl('x', p.round ? .0060 : .0065, -1.27, X0 + (p.round ? p.xi : p.D - p.T) - .0002, AX + c.y + c.dir * y, c.z + c.dir * z, 12))), cyl('x', .006, -1.27, X0 - .004, AX, 0, 12)], M.pin, 'pin', mov);
     /* sprue, runner and gates */
     const feed = [], half = p.n > 2 ? p.at[2].z + .4 * p.W : .4 * p.W, xr = X0 + p.D + .035;
     if (p.disc) { feed.push(cyl('x', .010, xr, -.60, AX, 0, 16, .007)); if (p.n > 1) { feed.push(cyl('y', .007, AX - p.at[0].y, AX + p.at[0].y, xr, p.n > 2 ? -p.at[2].z : 0, 12)); if (p.n > 2) feed.push(cyl('y', .007, AX - p.at[0].y, AX + p.at[0].y, xr, p.at[2].z, 12), cyl('z', .007, -p.at[2].z, p.at[2].z, xr, AX, 12)); }
-      for (const c of p.at) feed.push(cyl('x', .003, X0 + p.D, xr, AX + c.y, c.z, 12, .007)); }
+      for (const c of p.at) feed.push(cyl('x', .003, X0 + p.gx, xr, AX + c.y, c.z, 12, .007)); }
     else { feed.push(cyl('x', .012, X0 - .003, -.60, AX, 0, 16, .007), cyl('z', .008, -half, half, X0 + .002, AX, 12)); for (const c of p.at) feed.push(rbox(X0 + .001, X0 + .001 + Math.max(.0012, p.T * .5), Math.min(AX, AX + c.dir * (p.gap + .002)), Math.max(AX, AX + c.dir * (p.gap + .002)), c.z - .4 * p.W, c.z + .4 * p.W, 0)); }
     R.sprue = add(feed, M.melt, 'sprue', mov); R.sprue.castShadow = false; R.sprue.visible = false;
     if (R.onBuild) R.onBuild(made);
@@ -304,6 +325,19 @@ export function interior(M) {
   return R;
 }
 
+/* a closed mould standing by itself, as it hangs from the crane or waits in the rack.
+   Origin: middle of the closed tool, on the machine axis */
+export const TOOL_X = -.99;
+export function toolBlock(M, sign) {
+  const g = new THREE.Group(), x = TOOL_X, mz = .37, my = .40, b = (a, c, k) => rbox(a - x, c - x, -my * k, my * k, -mz * k, mz * k, .006), put = (l, m) => { const q = new THREE.Mesh(m.ground ? groundUV(merge(l)) : merge(l), m); q.castShadow = q.receiveShadow = true; g.add(q); };
+  put([b(-.655, -.62, 1.06), b(-1.10, X0 - .001, 1), b(X0 + .001, -.79, 1), b(-1.36, -1.325, 1.06)], M.tool2);
+  put([b(-.79, -.655, 1), b(-1.15, -1.10, 1), rbox(-1.325 - x, -1.15 - x, -my, my, -mz, -mz + .09, .004), rbox(-1.325 - x, -1.15 - x, -my, my, mz - .09, mz, .004)], M.tool);
+  put(WATER.flatMap(y => [-.86, -1.06].flatMap(q => [cyl('z', .022, mz, mz + .05, q - x, y, 6)])), M.brass);
+  put([rbox(-1.20 - x, -.72 - x, my, my + .035, -.035, .035, .006)], M.yellow);
+  put([-.16, .16].map(q => new THREE.TorusGeometry(.034, .010, 10, 24).translate(q, my + .068, 0)), M.chrome);
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(.30, .15), sign); s.position.set(.02, .03, mz + .003); g.add(s); return g;
+}
+
 /* Put every moving part where the solver says it is. s has:
    open 0..1, eject 0..1, fill 0..1, screwX, turn, showPart */
 export function pose(R, s) {
@@ -320,15 +354,16 @@ export function pose(R, s) {
   }
   R.cross.position.x = cx;
   R.rod.position.x = -3.46; R.rod.scale.x = Math.max(.05, cx + 3.46);
-  const e = .085 * s.eject; R.pins.position.x = e; R.plate.position.x = e;
+  const e = .085 * s.eject, far = R.p.travel * s.eject; R.pins.position.x = e; R.plate.position.x = e; if (R.ring) R.ring.position.x = Math.min(e, far);
+  if (R.spin.length) { const a = 2 * Math.PI * far / R.p.thread.pitch; R.spin.forEach(m => { m.rotation.x = a; }); R.rack.position.y = -((a * .056 + .2) % .4) + .2; }
   R.screw.position.x = s.screwX; R.screw.rotation.x = s.turn;
   R.cushion.position.x = .03; R.cushion.scale.x = Math.max(.001, s.screwX + .06);
 
-  const p = R.p, disc = p.disc;
+  const p = R.p;
   R.parts.forEach((m, i) => {
     const c = p.at[i], on = !!c && s.showPart; m.visible = on; if (!on) return;
-    m.position.set(X0 + e + .0004, AX + c.y, c.z); const u = m.material.u;
-    u.uFill.value = s.fill >= 1 ? 9 : Math.max(.001, disc ? Math.sqrt(s.fill) : s.fill);
+    m.position.set(X0 + far + .0004, AX + c.y, c.z); const u = m.material.u;
+    u.uFill.value = s.fill >= 1 ? 9 : Math.max(.001, frontAt(p, s.fill));
   });
   R.sprue.position.x = 0;
 }

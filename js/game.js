@@ -8,9 +8,10 @@ import * as THREE from 'three';
 import * as P from './physics.js';
 import { PART_BY_ID, PARTS } from './animation.js';
 import { pose, AX, STROKE, X0 } from './machine.js';
-import { plastic, dress, warm, traces } from './product.js';
+import { plastic, dress, warm, traces, layout, partGeo } from './product.js';
+import { PRODUCTS, KEYS, FLOW } from './catalog.js';
 import { Cut, cutTwin, Faces, CAP_LAYER } from './cut.js';
-import { HALL, BLOCKERS, loadTextures, buildHall, Floor, buildProps, buildMachines, crateGeo } from './world.js';
+import { HALL, BLOCKERS, RACK, loadTextures, buildHall, Floor, buildProps, buildMachines, buildTooling, crateGeo } from './world.js';
 
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search);
 const TEST = Q.has('test'), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = x => x * x * (3 - 2 * x);
@@ -55,14 +56,20 @@ addEventListener('resize', size);
 
 /* ------------------------------------------------------------ settings and solver */
 let DB = null, cached = null, key = '';
-const IDS = ['prod', 'mat', 'L', 'W', 'Rd', 'h', 'Tm', 'Tw', 'Te', 'tf', 'ph', 'tp', 'tc', 'te', 'Cf', 'ncav', 'ton'];
+const IDS = ['prod', 'mat', 'L', 'W', 'Rd', 'Ht', 'h', 'Tm', 'Tw', 'Te', 'tf', 'ph', 'tp', 'tc', 'te', 'Cf', 'ncav', 'ton'];
 let color = new THREE.Color(0xd3261c);
 const num = (id, lo, hi) => { const v = parseFloat($(id).value); return clamp(Number.isFinite(v) ? v : lo, lo, hi); };
+/* the geometry the solver works with, and (shape) what is drawn round it */
+function geoOf(k, g) {
+  const v = (id, lo, hi) => (g ? clamp(g[id], lo, hi) : num(id, lo, hi)) / 1000, type = FLOW[k], h = v('h', .5, 6);
+  return type === 'cup' ? { type, shape: k, R: v('Rd', 15, 200), H: v('Ht', 15, 250), h } : type === 'disc' ? { type, shape: k, R: v('Rd', 15, 200), h } : { type, shape: k, L: v('L', 20, 400), W: v('W', 10, 300), h };
+}
+const making = () => PRODUCTS[$('prod').value];
 function solve() {
   const k = IDS.map(i => $(i).value).join('|');
   if (k !== key) {
     const mat = DB.materials[$('mat').value];
-    cached = P.solve({ key: $('mat').value, mat, geo: $('prod').value === 'disc' ? { type: 'disc', R: num('Rd', 15, 200) / 1000, h: num('h', .5, 6) / 1000 } : { type: 'strip', L: num('L', 20, 400) / 1000, W: num('W', 10, 300) / 1000, h: num('h', .5, 6) / 1000 },
+    cached = P.solve({ key: $('mat').value, mat, geo: geoOf($('prod').value),
       T_eject: num('Te', 40, 160),
       T_melt: num('Tm', 150, 300), T_mould: num('Tw', 10, 110), t_fill: num('tf', .1, 5), p_hold: num('ph', 0, 120) * 1e6, t_pack: num('tp', 0, 15),
       t_close: num('tc', .3, 10), t_eject: num('te', .5, 10), n_cav: Math.round(num('ncav', 1, 16)), Cf: num('Cf', 0, 2), machine: { tonnage: num('ton', 1, 800) } });
@@ -73,12 +80,12 @@ function solve() {
 function labels() {
   $('hV').textContent = num('h', .5, 6).toFixed(1) + ' mm'; $('TmV').textContent = $('Tm').value + ' °C'; $('TwV').textContent = $('Tw').value + ' °C';
   $('tfV').textContent = num('tf', .1, 5).toFixed(2) + ' s'; $('phV').textContent = $('ph').value + ' MPa'; $('tpV').textContent = num('tp', 0, 15).toFixed(1) + ' s'; $('tonV').textContent = $('ton').value + ' t';
-  $('TeV').textContent = $('Te').value + ' °C'; $('CfV').textContent = num('Cf', 0, 2).toFixed(2); const d = $('prod').value === 'disc'; $('dStrip').hidden = d; $('dDisc').hidden = !d;
+  $('TeV').textContent = $('Te').value + ' °C'; $('CfV').textContent = num('Cf', 0, 2).toFixed(2); const d = FLOW[$('prod').value]; $('dStrip').hidden = d !== 'strip'; $('dRound').hidden = d === 'strip'; $('dHigh').hidden = d !== 'cup';
 }
 /* what the settings do to the part itself */
-const shortOf = r => r.p_gate > 180e6 ? Math.pow(180e6 / r.p_gate, r.geo.type === 'disc' ? 1 / (1 - r.mat.n) : 1) : 1;
+const shortOf = r => P.reach(r, 180e6);
 const flashOf = r => r.F_clamp_t > r.machine.tonnage;
-const build = r => { ME.R.res = r; ME.R.parts.forEach((m, i) => { if (ME.R.p && ME.R.p.at[i]) dress(m.material, ME.R.p, r.key, i + 1, r); }); ME.R.setProduct(r.geo, r.n_cav, r.key, flashOf(r)); };
+const build = r => { ME.R.res = r; ME.R.parts.forEach((m, i) => { if (ME.R.p && ME.R.p.at[i]) dress(m.material, ME.R.p, r.key, i + 1, r); }); ME.R.setProduct(r.geo, r.n_cav, r.key, flashOf(r)); fitted(); };
 
 /* ------------------------------------------------------------ the cycle */
 const sim = { run: false, t: 0, shots: 0, made: 0, stage: 'IDLE', f: 0, door: 0, doorTo: 0, speed: 1, belt: 1, released: false, turn: 0, once: false, mode: 'auto' };
@@ -91,9 +98,10 @@ function stageAt(r, t) {
   return { n: 'EJECTION', f: 1 };
 }
 const guardOpen = () => sim.door > .04 || sim.doorTo > 0;
-function start() { if (sim.mode === 'man') setMode('auto'); if (!cached.coolingValid) return toast('The part never cools to its demoulding temperature. Lower the mould temperature.'); if (guardOpen()) return toast('Guard is open. Close it first: the machine will not run.'); sim.run = !sim.run; if (sim.run && sim.stage === 'IDLE') sim.t = 0; sync(); }
+function start() { if (swap) return toast('Wait until the new mould is in, or press Skip.'); if (sim.mode === 'man') setMode('auto'); if (!cached.coolingValid) return toast('The part never cools to its demoulding temperature. Lower the mould temperature.'); if (guardOpen()) return toast('Guard is open. Close it first: the machine will not run.'); sim.run = !sim.run; if (sim.run && sim.stage === 'IDLE') sim.t = 0; sync(); }
 function sync() { $('runBtn').textContent = sim.run ? 'Pause machine' : 'Start machine'; $('runBtn').classList.toggle('on', !sim.run); $('pStart').textContent = $('runBtn').textContent; }
 function toggleDoor() {
+  if (swap) return;
   sim.doorTo = sim.doorTo ? 0 : 1; if (sim.doorTo) sim.once = false; if (sim.doorTo && sim.run) { sim.run = false; toast('Guard opened: the interlock stopped the machine.'); } sync();
 }
 
@@ -107,10 +115,10 @@ function verdict(r, o) {
 function release(r, q = {}) {
   const R = ME.R, S = q.S ?? r.S_l, T = q.T ?? r.meanTempAt(r.t_cool), fill = Math.min(q.fill ?? 1, shortOf(r)); let lane = 0;
   R.parts.forEach(p => {
-    if (!p.visible) return; p.updateWorldMatrix(true, false); const u = p.material.u, mt = plastic(FREE);
+    if (!p.visible) return; p.updateWorldMatrix(true, false); const u = p.material.u, mt = plastic(FREE, R.p.round);
     dress(mt, R.p, r.key, p.userData.cav, r, S, 1); mt.u.uSgn.value = u.uSgn.value; mt.u.uFill.value = u.uFill.value; mt.u.uTau.value = 9;
     const m = new THREE.Mesh(p.geometry, mt); m.castShadow = m.receiveShadow = true; m.position.setFromMatrixPosition(p.matrixWorld); m.userData.part = 'made'; scene.add(m);
-    const f = { m, v: new THREE.Vector3(.2, 0, 0), a: 0, st: 0, p: R.p, r, T, S, fill, color: color.clone(), cav: p.userData.cav, dir: u.uSgn.value, flashed: flashOf(r), no: ++sim.made, age: 0, lane: (lane++ - (R.p.n - 1) / 2) * Math.max(.1, R.p.W * .62), hot: clamp((T - 25) / 230, 0, 1) }; f.verdict = verdict(r, { fill, flash: flashOf(r), T, S }); warm(mt, f.color, f.hot); m.userData.free = f; free.push(f);
+    const f = { m, v: new THREE.Vector3(.2, 0, 0), a: 0, st: 0, p: R.p, r, T, S, fill, color: color.clone(), cav: p.userData.cav, dir: u.uSgn.value, flashed: flashOf(r), no: ++sim.made, age: 0, shape: R.p.shape, lane: (lane++ - (R.p.n - 1) / 2) * Math.max(.1, R.p.W * (R.p.round ? 1.03 : .62)), hot: clamp((T - 25) / 230, 0, 1) }; f.verdict = verdict(r, { fill, flash: flashOf(r), T, S }); warm(mt, f.color, f.hot); m.userData.free = f; free.push(f);
   });
   if (lane && R.sprue.visible) { const m = new THREE.Mesh(R.sprue.geometry, scrap); R.sprue.updateWorldMatrix(true, false); m.position.setFromMatrixPosition(R.sprue.matrixWorld); scene.add(m); free.push({ m, st: 9, v: new THREE.Vector3(.15, 0, 0) }); }
   parts.n++; if (watch) { watch.f = free.filter(x => x.no)[free.filter(x => x.no).length - 1]; watch.t = 0; }
@@ -122,13 +130,14 @@ function moveFree(dt) {
     const o = p.m.position; if (p.held || !free.includes(p)) continue;
     if (p.st === 9) { p.v.y -= 9.81 * dt; o.addScaledVector(p.v, dt); p.m.rotation.x += dt * 1.5; if (o.y < -1.25) drop(p); continue; }
     if (p.age < 12) { p.age += dt; warm(p.m.material, p.color, p.hot * Math.exp(-p.age / 3.5)); }
-    if (p.st === 0) { p.v.y -= 9.81 * dt; p.v.x *= 1 - 2 * dt; o.addScaledVector(p.v, dt); o.x = clamp(o.x, Xp - .12, Xp + .1); o.z += (p.lane - o.z) * Math.min(1, dt * 7); p.a = Math.min(Math.PI / 2, p.a + dt * 5.2); p.m.rotation.set(0, 0, p.a);
+    if (p.st === 0) { p.v.y -= 9.81 * dt; p.v.x *= 1 - 2 * dt; o.addScaledVector(p.v, dt); o.x += (clamp(o.x, Xp - .1, Xp + .08) - o.x) * Math.min(1, dt * 9); o.z += (p.lane - o.z) * Math.min(1, dt * 7); p.a = Math.min(Math.PI / 2, p.a + dt * 5.2); p.m.rotation.set(0, 0, p.a);
       const y = R.beltY(o.z) + .003; if (o.y < y) { o.y = y; p.a = Math.PI / 2; p.m.rotation.set(-.08, 0, p.a, 'YXZ'); p.st = 1; } }
     else if (p.st === 1) { o.z += go * dt; o.y = R.beltY(o.z) + .003; o.x += (Xp - o.x) * Math.min(1, dt * 2); if (o.z > R.beltEnd + p.p.W * .3) { p.st = 2; p.v.set(0, 0, .45);
-      const nx = Math.max(1, Math.floor(.55 / p.p.H)), nz = Math.max(1, Math.floor(.37 / p.p.W)), k = crateBox.n++, lay = Math.floor(k / (nx * nz)); p.to = [Xp + ((k % nx) - (nx - 1) / 2) * p.p.H * 1.02, .034 + lay * p.p.D * .72, 2.13 + ((Math.floor(k / nx) % nz) - (nz - 1) / 2) * p.p.W * 1.03, (Math.random() - .5) * .09]; p.full = p.to[1] > .27; } }
+      const nx = Math.max(1, Math.floor(.55 / p.p.H)), nz = Math.max(1, Math.floor(.37 / p.p.W)), k = crateBox.n++, lay = Math.floor(k / (nx * nz)); p.to = [Xp + ((k % nx) - (nx - 1) / 2) * p.p.H * 1.02, .034 + lay * p.p.D * NEST[p.shape], 2.13 + ((Math.floor(k / nx) % nz) - (nz - 1) / 2) * p.p.W * 1.03, (Math.random() - .5) * .09]; p.full = p.to[1] > Math.min(.27, .42 - p.p.D); } }
     else if (p.st === 2) { p.v.y -= 9.81 * dt; o.y += p.v.y * dt; const k = Math.min(1, dt * 6); o.x += (p.to[0] - o.x) * k; o.z += (p.to[2] - o.z) * k; p.m.rotation.set(p.m.rotation.x * (1 - k), p.to[3], Math.PI / 2, 'YXZ'); if (o.y < p.to[1]) { o.set(p.to[0], p.to[1], p.to[2]); p.m.rotation.set(0, p.to[3], Math.PI / 2, 'YXZ'); p.st = 3; if (p.full) emptyCrate(); } }
   }
 }
+const NEST = { strip: .72, disc: .72, case: .8, cup: .2, cap: .55, gear: 1.02 };      /* how far apart they sit when stacked */
 function emptyCrate() { free.filter(p => p.st === 3 && !p.held).forEach(drop); crateBox.n = 0; toast('Crate full: ' + sim.made + ' parts made so far. An empty crate is in place.'); }
 
 const FREE = new Cut(), scrap = new THREE.MeshStandardMaterial({ color: 0xe8541e, roughness: .4 });
@@ -137,11 +146,11 @@ function drive(r, dt) {
   const T = r.t_close + r.t_fill + r.t_pack + r.t_cool + r.t_eject;
   sim.door += clamp(sim.doorTo - sim.door, -dt * 1.1, dt * 1.1); ME.door(ease(sim.door));
   if (sim.run) { sim.t += dt * sim.speed * (watch && sim.stage === 'FILLING' ? .4 : 1); if (sim.t >= T) { sim.shots++; sim.released = false; if (sim.once) { sim.once = false; sim.run = false; sim.t = 0; sim.stage = 'IDLE'; sync(); } else sim.t = sim.t % T; } }
-  if (sim.mode === 'man') return byHand(r, dt);
+  if (swap) swapping(dt); else if (sim.mode === 'man') return byHand(r, dt);
   if (sim.run || sim.stage !== 'IDLE') { const s = stageAt(r, sim.t); sim.stage = s.n; sim.f = s.f; }
   const { stage: n, f } = sim; let Tn = r.T_mould;
   st.eject = 0; st.fill = shortOf(r); st.showPart = true; let tau = 0; const pi2 = Math.PI ** 2 * r.mat.alpha / r.geo.h ** 2;
-  if (n === 'IDLE') { st.open = 1; st.showPart = false; st.screwX = .22; }
+  if (n === 'IDLE') { st.open = swap ? swap.open : 1; st.showPart = false; st.screwX = .22; }
   if (n === 'CLOSING') { st.open = 1 - ease(f); st.showPart = false; st.screwX = .22; }
   if (n === 'FILLING') { st.open = 0; st.fill *= f; Tn = r.T_melt; tau = pi2 * f * r.t_fill * .12; st.screwX = .22 - .17 * f; }
   if (n === 'PACKING') { st.open = 0; Tn = r.T_melt; tau = pi2 * r.t_fill * .12; st.screwX = .05 - .02 * f; }
@@ -157,7 +166,7 @@ function drive(r, dt) {
 function paint(r, Tn, tau, fed, feed, dt) {
   st.turn = sim.turn; ME.R.sprue.visible = !!fed; pose(ME.R, st); const q = clamp((Tn - r.T_mould) / Math.max(1, r.T_melt - r.T_mould), 0, 1);
   for (const p of ME.R.parts) { warm(p.material, color, q); p.material.u.uTau.value = tau; p.material.u.uMode.value = 0; }
-  ME.R.sprue.material.color.setRGB(1, feed ? .27 : .12, .02); sim.T = Tn; ME.light.color.setRGB(1, 1 - .16 * (feed ? 1 : 0), 1 - .32 * (feed ? 1 : 0)); moveFree(sim.run ? dt * sim.speed : dt);
+  { const c = ME.R.sprue.material.color.setRGB(1, .27, .02); if (!feed) c.lerp(color, 1 - q * .8); scrap.color.copy(color); } sim.T = Tn; ME.light.color.setRGB(1, 1 - .16 * (feed ? 1 : 0), 1 - .32 * (feed ? 1 : 0)); moveFree(sim.run ? dt * sim.speed : dt);
 }
 
 /* ------------------------------------------------------------ driving it by hand
@@ -209,9 +218,9 @@ function screen(r, Tn, now) {
   g.fillStyle = '#0c1420'; g.fillRect(0, 0, w, h); g.fillStyle = open ? '#a3231c' : '#16273b'; g.fillRect(0, 0, w, 62);
   g.fillStyle = '#fff'; g.font = '700 26px Inter,Arial,sans-serif'; g.textBaseline = 'middle'; g.fillText(open ? 'GUARD OPEN' : sim.stage === 'IDLE' ? 'READY TO START' : sim.run ? 'AUTOMATIC' : 'PAUSED', 20, 32);
   g.textAlign = 'right'; g.font = '600 22px Inter,Arial,sans-serif'; g.fillText('shot ' + sim.shots, w - 20, 32); g.textAlign = 'left';
-  g.fillStyle = col; g.font = '800 40px Inter,Arial,sans-serif'; g.fillText(sim.stage, 20, 100);
+  g.fillStyle = col; g.font = '800 40px Inter,Arial,sans-serif'; g.fillText(swap ? 'NEW MOULD' : sim.stage, 20, 100); if (thumbs[$('prod').value]) g.drawImage(thumbs[$('prod').value], w - 112, 66, 96, 70);
   const row = (x, y, a, b) => { g.fillStyle = '#8ea4bf'; g.font = '500 19px Inter,Arial,sans-serif'; g.fillText(a, x, y); g.fillStyle = '#f2f6fb'; g.font = '700 27px Inter,Arial,sans-serif'; g.fillText(b, x, y + 28); };
-  row(20, 146, 'Part', Tn.toFixed(0) + ' °C'); row(165, 146, 'Clamp', r.F_clamp_t.toFixed(1) + ' t'); row(300, 146, 'Cycle', r.t_cycle.toFixed(1) + ' s');
+  row(20, 146, 'Part', Tn.toFixed(0) + ' °C'); row(165, 146, 'Clamp', r.F_clamp_t.toFixed(1) + ' t'); row(285, 146, 'Cycle', r.t_cycle.toFixed(1) + ' s');
   const x0 = 20, y0 = 408, gw = w - 40, gh = 178, pts = r.trace.pts, te = r.trace.t_end, pm = Math.max(...pts.map(p => p.p)) || 1;
   g.fillStyle = '#101d2d'; g.fillRect(x0, y0 - gh, gw, gh + 8); g.strokeStyle = '#ffb020'; g.lineWidth = 3; g.beginPath();
   for (let i = 0; i < pts.length; i += 4) { const X = x0 + pts[i].t / te * gw, Y = y0 - pts[i].p / pm * (gh - 34); i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.stroke();
@@ -252,8 +261,8 @@ const keyOf = e => { const c = e.code || ''; return c.startsWith('Key') ? c.slic
 addEventListener('keydown', e => {
   if (e.target.matches && e.target.matches('input,select')) return; const k = keyOf(e);
   if (e.ctrlKey || e.metaKey || e.altKey) return; if (!entered) { if (k === 'enter' || k === ' ') enter(); return; }
-  if (k === 'e' || k === 'enter') { focus || held ? closeCard() : act(); } else if (k === 'x') setX(!ME.isX); else if (k === 'c') toggleCut(); else if (k === 'v') watchOne(); else if (k === 'g') toggleDoor(); else if (k === 'p') start();
-  else if (k === 'tab') openPanel(!panel); else if (k === 'escape') { panel ? openPanel(false) : closeCard(); } else if (focus && (k === 'arrowright' || k === 'arrowleft')) step(k === 'arrowright' ? 1 : -1);
+  if (!swap && (k === 'e' || k === 'enter')) { focus || held ? closeCard() : act(); } else if (k === 'x') setX(!ME.isX); else if (k === 'c') toggleCut(); else if (k === 'v') watchOne(); else if (k === 'g') toggleDoor(); else if (k === 'p') start();
+  else if (k === 'tab') openPanel(!panel); else if (k === 'escape') { if (swap) endSwap(); else panel ? openPanel(false) : closeCard(); } else if (!swap && focus && (k === 'arrowright' || k === 'arrowleft')) step(k === 'arrowright' ? 1 : -1);
   else { keys.add(k); if (!k.startsWith('arrow')) return; } e.preventDefault();
 });
 addEventListener('keyup', e => keys.delete(keyOf(e))); addEventListener('blur', () => { keys.clear(); edge = 0; });
@@ -277,38 +286,38 @@ const cpos = new THREE.Vector3(), cq = new THREE.Quaternion(), tq = new THREE.Qu
 function place(dt) {
   const k = 1 - Math.exp(-dt * (locked || swipe ? 26 : 13)); me.yaw += (me.yT - me.yaw) * k; me.pitch += (me.pT - me.pitch) * k;
   cpos.set(me.x, EYE + Math.sin(me.bob) * .022 * (me.amp || 0), me.z); cq.setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ'));
-  if (watch) film(dt);
+  if (watch) film(dt); if (swap) swapCam(dt);
   if (focus) focus.b = Math.min(1, focus.b + dt * 1.5);
   if (focus) {
     const [p, t] = focus.v; tv.set(p[0] - t[0], p[1] - t[1], p[2] - t[2]); const r = tv.length() * focus.zoom * (W < H ? 1.55 : 1), a = Math.atan2(tv.x, tv.z) + focus.oy, e = clamp(Math.asin(tv.y / tv.length()) + focus.op, -.15, 1.35);
     tmp.position.set(t[0] + r * Math.sin(a) * Math.cos(e), Math.max(.15, t[1] + r * Math.sin(e)), t[2] + r * Math.cos(a) * Math.cos(e)); tmp.up.set(0, 1, 0); tmp.lookAt(...t); tq.copy(tmp.quaternion);
     const b = ease(focus.b); camera.position.lerpVectors(focus.p0, tmp.position, b); camera.quaternion.slerpQuaternions(focus.q0, tq, b);
-    if (W > 720) camera.setViewOffset(W, H, watch && !held ? 0 : W * (W > 900 ? .14 : .2) * b, 0, W, H); else camera.setViewOffset(W, H, 0, watch && !held ? 0 : H * .2 * b, W, H); blend = 1;
+    if (W > 720) camera.setViewOffset(W, H, (watch || swap) && !held ? 0 : W * (W > 900 ? .14 : .2) * b, 0, W, H); else camera.setViewOffset(W, H, 0, (watch || swap) && !held ? 0 : H * .2 * b, W, H); blend = 1;
   } else if (blend > 0) { if (camera.view) { camera.clearViewOffset(); camera.updateProjectionMatrix(); } const j = 1 - Math.exp(-dt * 7); camera.position.lerp(cpos, j); camera.quaternion.slerp(cq, j); blend = camera.position.distanceTo(cpos) < .02 ? 0 : 1; }
   else { camera.position.copy(cpos); camera.quaternion.copy(cq); }
   if (held) carry(dt);
 }
 
 /* ------------------------------------------------------------ looking and touching */
-const ray = new THREE.Raycaster(); ray.far = 6; let watch = null, held = null, hov = null, hovM = null, hT = 0;
+const ray = new THREE.Raycaster(); ray.far = 6; let watch = null, swap = null, held = null, hov = null, hovM = null, hT = 0;
 const outline = new THREE.Color(0x2fb8e0);
 function hover(force) {
   if (!force && performance.now() - hT < 90) return; hT = performance.now();
   if (focus || held || panel || !entered) return setHover(null);
   const c = locked || !mouse ? { x: 0, y: 0 } : { x: mouse.x / W * 2 - 1, y: 1 - mouse.y / H * 2 }; if (!locked && mouse && mouse.ui) return setHover(null);
   camera.updateMatrixWorld(); ray.setFromCamera(c, camera); let o = null;
-  for (const h of ray.intersectObjects([ME.g, ...free.filter(f => f.no).map(f => f.m)], true)) { const p = h.object.userData.part; if (p === 'made') { o = h.object; break; } if (ME.cutZ !== null && h.point.z > ME.cutZ + .002 && !ME.whole(h.object)) continue; if (!h.object.visible || !p || p === 'guard' || !INFO[p]) continue; if (ME.isX && h.object.userData.group && h.object.material.transparent) continue; o = h.object; break; }
+  for (const h of ray.intersectObjects([ME.g, ...TOOLS.hits.filter(x => x.parent.visible), ...free.filter(f => f.no).map(f => f.m)], true)) { const p = h.object.userData.part; if (p === 'made' || p === 'rack') { o = h.object; break; } if (ME.cutZ !== null && h.point.z > ME.cutZ + .002 && !ME.whole(h.object)) continue; if (!h.object.visible || !p || p === 'guard' || !INFO[p]) continue; if (ME.isX && h.object.userData.group && h.object.material.transparent) continue; o = h.object; break; }
   setHover(o);
 }
 function setHover(m) {
   if (m === hovM) return; if (hovM && hovM.material.emissive && hovM.userData.e) { hovM.material.emissive.copy(hovM.userData.e); hovM.material.emissiveIntensity = hovM.userData.ei; }
   hovM = m; hov = m ? m.userData.part : null;
   if (m && m.material.emissive && hov !== 'melt' && hov !== 'made') { m.userData.e = m.material.emissive.clone(); m.userData.ei = m.material.emissiveIntensity; m.material.emissive.copy(outline); m.material.emissiveIntensity = .16; }
-  $('prompt').classList.toggle('on', !!hov); if (hov) { $('look').textContent = hov === 'made' ? `Pick up part no. ${m.userData.free.no}` : hov === 'hmi' ? 'Use the control panel' : hov === 'guardframe' && m.userData.group === 'door' ? (sim.doorTo ? 'Close the guard door' : 'Open the guard door') : INFO[hov].name; }
+  $('prompt').classList.toggle('on', !!hov); if (hov) { $('look').textContent = hov === 'rack' ? 'Fit this mould: ' + PRODUCTS[m.userData.k].name : hov === 'made' ? `Pick up part no. ${m.userData.free.no}` : hov === 'hmi' ? 'Use the control panel' : hov === 'guardframe' && m.userData.group === 'door' ? (sim.doorTo ? 'Close the guard door' : 'Open the guard door') : INFO[hov].name; }
   canvas.style.cursor = hov ? 'pointer' : 'grab';
 }
 function act() {
-  if (focus || panel || held) return; if (!hov) return; if (hov === 'made') return hold(hovM.userData.free); if (hov === 'hmi') { fly('hmi'); openPanel(true); return; }
+  if (focus || panel || held) return; if (!hov) return; if (hov === 'made') return hold(hovM.userData.free); if (hov === 'rack') return changeTo(hovM.userData.k); if (hov === 'hmi') { fly('hmi'); openPanel(true); return; }
   if (hovM.userData.group === 'door') return toggleDoor(); openCard(hov);
 }
 function fly(id) {
@@ -321,10 +330,16 @@ function depthOf(id) {
 }
 let under = [], cutTo = null, cutNow = null, span = [.4, -.4];
 function openCard(id) {
-  if (held) letGo(); if (watch) endWatch(); if (document.pointerLockElement) document.exitPointerLock(); fly(id); const p = INFO[id]; $('card').dataset.id = id; if (ME.isX) setX(false);
+  if (swap) return; if (held) letGo(); if (watch) endWatch(); if (document.pointerLockElement) document.exitPointerLock(); fly(id); const p = INFO[id]; $('card').dataset.id = id; if (ME.isX) setX(false);
   $('cGroup').textContent = p.group; $('cName').textContent = p.name; $('cWhat').textContent = p.what; $('cVerdict').hidden = true; $('cTake').hidden = false; $('cTake').textContent = 'Take it out and turn it'; $('cModes').hidden = true; $('cStressL').hidden = true; $('cStep').hidden = false; $('cHeat').hidden = !['melt', 'skin'].includes(id);
-  span = depthOf(id); const z = /^mould/.test(id) && st.open < .3 ? 0 : VIEW[id][2]; cutIt(z === undefined ? null : clamp(z, span[1], span[0])); $('cTip').textContent = TIP;
+  if (id === 'skin' || id === 'melt') aimAtWall(id); span = depthOf(id); const z = /^mould/.test(id) && st.open < .3 ? 0 : VIEW[id][2]; cutIt(z === undefined ? null : clamp(z, span[1], span[0])); $('cTip').textContent = TIP;
   figs(); $('card').classList.add('on'); document.body.classList.add('focus'); if ((id === 'melt' || id === 'skin') && !ME.R.parts[0].visible) toast('The mould is empty now. Start the machine and the part appears here.');
+}
+/* the wall sits somewhere else in every product */
+const LIDVIEW = { skin: VIEW.skin, melt: VIEW.melt };
+function aimAtWall(id) {
+  const p = ME.R.p, c = p.at[0], v = LIDVIEW[id]; if (!p.round) { VIEW[id] = v; focus.v = v; return; }
+  const x = X0 + (p.teeth ? p.D * .5 : p.D * .55), y = AX + Math.abs(c.y) + (p.teeth ? .5 * p.Rm : p.Rb - p.T * .3); VIEW[id] = id === 'skin' ? [[x + .03, y + .04, .20], [x, y, 0], 0] : [[X0 + p.D * .5 + .24, y + .28, .62], [X0 + p.D * .5, AX + Math.abs(c.y), 0], 0]; focus.v = VIEW[id];
 }
 const TIP = 'Drag to look round it, scroll to go closer.';
 function cutIt(z) {                                          /* z = null closes it again */
@@ -334,7 +349,7 @@ function moveCut(dt) {
   $('cutBtn').classList.toggle('on', cutTo !== null); if (cutNow === null) return; const goal = cutTo === null ? span[0] + .25 : cutTo; cutNow += clamp(goal - cutNow, -dt * 1.5, dt * 1.5); if (cutTo === null && Math.abs(goal - cutNow) < .01) cutNow = null;
   ME.solid(cutNow === null ? null : cutNow + .0011); const open = cutNow !== null && cutNow < .7; under.forEach(([m, o]) => { m.opacity = o * (open ? .35 : 1); });
 }
-function toggleCut() { if (held) return $('cOpen').onclick(); if (ME.isX) setX(false); if (!focus) span = [.95, -.78]; cutIt(cutTo === null ? (focus ? (span[0] + span[1]) / 2 : 0) : null); }
+function toggleCut() { if (swap) return; if (held) return $('cOpen').onclick(); if (ME.isX) setX(false); if (!focus) span = [.95, -.78]; cutIt(cutTo === null ? (focus ? (span[0] + span[1]) / 2 : 0) : null); }
 
 /* ------------------------------------------------------------ holding something in your hand */
 const dim = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x2b333d, transparent: true, opacity: 0, depthWrite: false })); dim.visible = false; dim.renderOrder = 50; dim.raycast = () => {}; scene.add(dim);
@@ -344,12 +359,14 @@ function hand(g, size, o) {
   scene.add(g); held = { g, k: .108 / size, cut: 0, to: 0, rx: o.rx ?? .35, ry: o.ry ?? 0, p: 0, pan: new THREE.Vector3(), base: o.base || new THREE.Quaternion(), spin: 1, zoom: 1, half: o.half, b: 0, ...o };
   handLamp.intensity = 1.5; document.body.classList.add('focus'); $('card').classList.add('on'); $('cCut').value = 0; $('cOpen').textContent = 'Open it'; $('cOpen').classList.add('on'); $('cTip').textContent = 'Drag to turn it any way you like, scroll to bring it closer.'; if (document.pointerLockElement) document.exitPointerLock(); setHover(null);
 }
+/* which way up a product is held: lids and gears show their face, cups and caps stand */
+const stand = (p, dir = 1) => { const q = new THREE.Quaternion(), e = (x, y, z) => q.setFromEuler(new THREE.Euler(x, y, z)); return p.shape === 'cup' ? e(0, 0, -Math.PI / 2) : p.shape === 'cap' ? e(0, 0, Math.PI / 2) : e(0, -Math.PI / 2, 0).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(dir < 0 ? Math.PI : 0, 0, 0))); };
 function hold(f) {                                           /* a finished part */
   if (!f || !f.no) return; const w = watch; if (held) letGo(); if (focus && !w) { focus = null; $('card').classList.remove('on'); } endWatch(true); if (cutTo !== null) cutIt(null);
-  const mt = plastic(HOLD); dress(mt, f.p, f.r.key, f.cav, f.r, f.S, 1); Object.assign(mt.u.uSgn, { value: f.m.material.u.uSgn.value }); mt.u.uFill.value = f.m.material.u.uFill.value; warm(mt, f.color, 0); mt.envMapIntensity = .55; mt.color.multiplyScalar(.82);
+  const mt = plastic(HOLD, f.p.round); dress(mt, f.p, f.r.key, f.cav, f.r, f.S, 1); Object.assign(mt.u.uSgn, { value: f.m.material.u.uSgn.value }); mt.u.uFill.value = f.m.material.u.uFill.value; warm(mt, f.color, 0); mt.envMapIntensity = .55; mt.color.multiplyScalar(.82);
   const g = new THREE.Group(), m = new THREE.Mesh(f.m.geometry, mt); m.position.x = -f.p.D / 2; g.add(m); f.held = true; f.m.visible = false;
-  hand(g, Math.max(f.p.H, f.p.W) / 2 * 1.08, { f, m, half: f.p.W / 2, base: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(f.dir < 0 ? Math.PI : 0, 0, 0))), rx: .35, ry: -.35, spin: 0, axis: new THREE.Vector3(0, 0, f.dir) });
-  $('card').dataset.id = 'made'; $('cGroup').textContent = 'Made by your machine'; $('cName').textContent = `Part no. ${f.no}`; $('cWhat').textContent = `A ${f.r.mat.name} container lid. Tap a mark to see where it is and what made it.`;
+  hand(g, f.p.round ? Math.max(f.p.D * .62, f.p.Rm) * 1.12 : Math.max(f.p.H, f.p.W) / 2 * 1.08, { f, m, half: f.p.W / 2, open: f.p.shape === 'cup' || f.p.shape === 'cap' ? .3 : 1.0, base: stand(f.p, f.dir), rx: .35, ry: -.35, spin: 0, axis: new THREE.Vector3(0, 0, f.dir) });
+  $('card').dataset.id = 'made'; $('cGroup').textContent = 'Made by your machine'; $('cName').textContent = `Part no. ${f.no}`; $('cWhat').textContent = `${PRODUCTS[f.shape].name} in ${f.r.mat.name}. Tap a mark to see where it is and what made it.`;
   tagUp(f); $('cVerdict').hidden = false; $('cVerdict').innerHTML = f.verdict.map(([l, t]) => `<span class="${l}">${t}</span>`).join(''); $('cTake').hidden = false; $('cTake').textContent = 'Put it back'; $('cModes').hidden = false; $('cStep').hidden = true; mode(1); figs();
 }
 function takeOut() {                                         /* a machine component, on its own */
@@ -361,7 +378,7 @@ function takeOut() {                                         /* a machine compon
   HB.makeEmpty(); const q = new THREE.Box3(); list.forEach(o => { q.setFromObject(o); HB.union(q); }); HB.getCenter(HV); const c = HV.clone(), size = HB.getSize(new THREE.Vector3());
   const caps = [];
   for (const o of list) {
-    let mt, opt = null; if (want === 'melt') { mt = plastic(HOLD); dress(mt, ME.R.p, cached.key, 1, cached); const a = o.material.u, b = mt.u; b.uTau.value = a.uTau.value; b.uFill.value = a.uFill.value; b.uSgn.value = a.uSgn.value; mt.color.copy(o.material.color); mt.emissive.copy(o.material.emissive); mt.emissiveIntensity = o.material.emissiveIntensity; }
+    let mt, opt = null; if (want === 'melt') { mt = plastic(HOLD, ME.R.p.round); dress(mt, ME.R.p, cached.key, 1, cached); const a = o.material.u, b = mt.u; b.uTau.value = a.uTau.value; b.uFill.value = a.uFill.value; b.uSgn.value = a.uSgn.value; mt.color.copy(o.material.color); mt.emissive.copy(o.material.emissive); mt.emissiveIntensity = o.material.emissiveIntensity; }
     else { const src = o.userData.m0 || o.material, c = ME.capOf.get(src); mt = cutTwin(src, HOLD); if (!(c && c.open) && !o.userData.inst) opt = [src, c && !c.never ? c : { cap: 0xc9ced3, lvl: 3 }]; }
     let m; if (o.userData.inst) { m = new THREE.InstancedMesh(o.geometry, mt, o.count); m.instanceMatrix = o.instanceMatrix; m.frustumCulled = false; } else m = new THREE.Mesh(o.geometry, mt);
     o.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.position.sub(c); g.add(m); if (opt) caps.push([m, ...opt]);
@@ -393,12 +410,14 @@ function pick(id) {
   if (on && h.to) { h.to = 0; $('cCut').value = 0; $('cOpen').textContent = 'Open it'; $('cOpen').classList.add('on'); }
   $('cChips').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === h.sel)); $('cTell').hidden = !on; if (on) $('cTell').textContent = t.what;
 }
+/* is the mark hidden behind another wall of the same part? checked for one name per frame */
+const eye = new THREE.Raycaster(); function behind(h, at) { const d = tv.copy(at).sub(camera.position), l = d.length(); eye.set(camera.position, d.divideScalar(l)); eye.far = l - .004; return eye.intersectObject(h.m, false).some(x => !(h.cut > 0 && HOLD.plane.distanceToPoint(x.point) < 0)); }
 const TV = new THREE.Vector3(), TN = new THREE.Vector3(), TC = new THREE.Vector3();
 function tagMove(dt) {
-  const h = held, m = h.m, s = h.f.dir, show = [], small = W < 720; TC.setFromMatrixPosition(h.g.matrixWorld).project(camera); const cx = (TC.x + 1) * W / 2, cy = (1 - TC.y) * H / 2, R = h.k / h.zoom / .27 * H / 2 / Math.tan(camera.fov * Math.PI / 360) * h.f.p.W * .62;
+  const h = held, m = h.m, s = h.f.dir, show = []; h.look = (h.look || 0) + 1; const small = W < 720; TC.setFromMatrixPosition(h.g.matrixWorld).project(camera); const cx = (TC.x + 1) * W / 2, cy = (1 - TC.y) * H / 2, R = h.k / h.zoom / .27 * H / 2 / Math.tan(camera.fov * Math.PI / 360) * h.f.p.W * .62;
   for (const t of h.tags) {
-    TV.set(t.at[0], s * t.at[1], s * t.at[2]).applyMatrix4(m.matrixWorld); TN.set(t.n[0], s * t.n[1], s * t.n[2]).transformDirection(m.matrixWorld); const f = TN.dot(tv.copy(camera.position).sub(TV).normalize()), cutOff = h.cut > 0 && HOLD.plane.distanceToPoint(TV) < 0;
-    TV.project(camera); t.x = (TV.x + 1) * W / 2; t.py = (1 - TV.y) * H / 2; const on = h.b > .9 && !cutOff && (h.sel ? h.sel === t.id : names && !small && f > .22); t.el.classList.toggle('on', on); t.el.classList.toggle('sel', h.sel === t.id); t.ln.style.display = on ? '' : 'none'; if (on) show.push(t); else t.y = null;
+    TV.set(t.at[0], s * t.at[1], s * t.at[2]).applyMatrix4(m.matrixWorld); TN.set(t.n[0], s * t.n[1], s * t.n[2]).transformDirection(m.matrixWorld); const f = TN.dot(tv.copy(camera.position).sub(TV).normalize()); if (h.tags[h.look % h.tags.length] === t) t.hid = behind(h, TV); const cutOff = h.cut > 0 && HOLD.plane.distanceToPoint(TV) < 0;
+    TV.project(camera); t.x = (TV.x + 1) * W / 2; t.py = (1 - TV.y) * H / 2; const on = h.b > .9 && !cutOff && (h.sel ? h.sel === t.id : names && !small && f > .22 && !t.hid); t.el.classList.toggle('on', on); t.el.classList.toggle('sel', h.sel === t.id); t.ln.style.display = on ? '' : 'none'; if (on) show.push(t); else t.y = null;
   }
   /* two columns, in the order in which the marks lie, never on top of each other */
   const right = W > 720 ? W - 372 : W, top = small ? 84 : 176, foot = small ? H * .44 : H - 74; for (const side of [-1, 1]) {
@@ -409,8 +428,73 @@ function tagMove(dt) {
 }
 function mode(i) { if (held && held.m) held.m.material.u.uMode.value = i; ['mTemp', 'mStress', 'mPlain'].forEach((k, j) => $(k).classList.toggle('on', j === i)); if (held && held.m) held.m.material.u.uTau.value = Math.PI ** 2 * held.f.r.mat.alpha * held.f.r.t_cool / held.f.r.geo.h ** 2; $('cHeat').hidden = i !== 0; $('cStressL').hidden = i !== 1; }
 
+/* ------------------------------------------------------------ changing the mould
+   Every product has its own mould. The old one is closed, lifted out by the crane and put
+   in the rack; the new one takes its place and brings its own settings. */
+let TOOLS = null; const thumbs = {}, away = []; const HIGH = 3.42;
+function fitted() { if (!TOOLS) return; for (const k of KEYS) if (!swap) { TOOLS.blocks[k].visible = k !== $('prod').value; TOOLS.blocks[k].position.copy(TOOLS.slot(k)); TOOLS.blocks[k].rotation.y = Math.PI / 2; } document.querySelectorAll('#prods button').forEach(b => { b.classList.toggle('on', b.dataset.k === $('prod').value); }); const q = making(); $('prodInfo').innerHTML = `<p>${q.flow}</p><p><b>Mould:</b> ${q.tool}</p><p><b>Getting it out:</b> ${q.eject}</p>`; }
+function apply(k) {                                          /* load the settings that belong to the mould */
+  const q = PRODUCTS[k]; keepSample(); $('prod').value = k; for (const [id, v] of Object.entries({ ...q.geo, ...q.set })) $(id).value = v;
+  color = new THREE.Color(q.color); document.querySelectorAll('#swatch button').forEach(x => x.classList.toggle('sel', x.dataset.c === q.color)); sim.t = 0; sim.stage = 'IDLE'; sim.released = false; st.showPart = false; solve();
+}
+function keepSample() {                                      /* one of the old parts goes on the table, the crate is cleared */
+  const l = free.filter(f => f.no && f.st >= 1 && f.st !== 5 && !f.held), f = l.filter(x => x.shape === $('prod').value).pop(); if (f) { free.filter(x => x.st === 5 && x.shape === f.shape).forEach(drop); f.st = 5; f.age = 12; warm(f.m.material, f.color, 0); f.m.position.copy(TOOLS.spot(f.shape)); f.m.rotation.set(0, f.p.round ? 0 : Math.PI / 2, Math.PI / 2, 'YXZ'); if (!f.p.round) f.m.scale.setScalar(.92); }
+  for (const x of [...free]) if (x !== f && x.st !== 5 && !x.held) drop(x); crateBox.n = 0;
+}
+function hoses(on) { ME.R.g.traverse(o => { if (o.isMesh && o.userData.part === 'cool' && !ME.R.lines.includes(o)) o.visible = on; }); }
+function tool(on) { if (on) { away.forEach(o => { o.visible = true; }); away.length = 0; return; } ME.R.g.traverse(o => { if (o.isMesh && o.visible && ['mould-cav', 'mould-core', 'cool', 'pin', 'sprue'].includes(o.userData.part)) { o.visible = false; away.push(o); } }); }
+function changeTo(k) {
+  if (swap || !PRODUCTS[k]) return; if (k === $('prod').value) return toast(PRODUCTS[k].name + ' is already in the machine.');
+  if (sim.mode === 'man') setMode('auto'); if (held) letGo(); if (watch) endWatch(); if (panel) openPanel(false); if (focus) closeCard(); if (ME.isX) setX(false); cutTo = cutNow = null; ME.solid(null); under.forEach(([m, o]) => { m.opacity = o; }); if (document.pointerLockElement) document.exitPointerLock();
+  const open = sim.stage === 'IDLE' ? 1 : st.open; sim.run = false; sim.once = false; sim.t = 0; sim.stage = 'IDLE'; sim.released = false; sync(); swap = { from: $('prod').value, to: k, i: 0, t: 0, open, o0: open, say: '', done: 0 }; sim.doorTo = 1; document.body.classList.add('film', 'swap'); fly('tie'); focus.v = [[.5, 2.25, 2.7], [-.99, 1.65, 0]];
+}
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+/* where a mould is on its way: 0 in the rack, 1 pulled out, 2 up, 3 over the machine, 4 in it */
+function along(k, u) {
+  const s = TOOLS.slot(k), h = TOOLS.home, P = [s, V3(s.x + 1.15, s.y, s.z), V3(s.x + 1.15, HIGH, s.z), V3(h.x, HIGH, h.z), h], i = Math.min(3, Math.floor(u)), f = ease(u - i), b = TOOLS.blocks[k];
+  b.position.lerpVectors(P[i], P[i + 1], f); b.rotation.y = i < 2 ? Math.PI / 2 : i > 2 ? 0 : Math.PI / 2 * (1 - f); b.visible = true; const out = u > .97; TOOLS.crane(b.position.x, out ? b.position.y + .87 : Math.max(b.position.y + .87, 3.3), b.position.z, b.rotation.y, out); return b.position;
+}
+const hookTo = (a, b, f) => { const q = V3().lerpVectors(a, b, ease(f)); TOOLS.crane(q.x, q.y, q.z, Math.PI / 2 * (b.x < -3 ? ease(f) : 1 - ease(f)), false); return q; };
+const STEPS = [
+  [1.1, w => `Taking out the ${PRODUCTS[w.from].name.toLowerCase()} mould. First it is closed, so that it travels as one block.`, (w, f) => { w.open = w.o0 * (1 - ease(f)); hookTo(V3(RACK.x + 1.15, 4.4, RACK.z), V3(-.99, 4.2, 0), f); }],
+  [1.0, () => 'Water hoses off, crane hooked on.', (w, f) => { if (!w.h) { w.h = 1; hoses(false); } hookTo(V3(-.99, 4.2, 0), V3(-.99, AX + .87, 0), f); }],
+  [1.5, () => 'The crane lifts the old mould out between the tie bars.', (w, f) => { if (!w.b) { w.b = 1; tool(false); } w.at = along(w.from, 4 - f); }],
+  [2.2, () => 'Across the hall to the rack.', (w, f) => { w.at = along(w.from, 3 - f); }],
+  [1.7, () => 'Back on its shelf.', (w, f) => { w.at = along(w.from, 2 - 2 * f); }],
+  [.8, w => `Next: the ${PRODUCTS[w.to].name.toLowerCase()} mould.`, (w, f) => { const a = TOOLS.slot(w.from), b = TOOLS.slot(w.to); w.at = V3().lerpVectors(a, b, ease(f)); hookTo(V3(a.x + 1.15, 3.3, a.z), V3(b.x + 1.15, 3.3, b.z), f); }],
+  [1.7, w => PRODUCTS[w.to].tool, (w, f) => { w.at = along(w.to, 2 * f); }],
+  [2.2, w => PRODUCTS[w.to].eject, (w, f) => { w.at = along(w.to, 2 + f); }],
+  [1.6, () => 'Down between the tie bars and bolted to both platens.', (w, f) => { w.at = along(w.to, 3 + f); }],
+  [1.1, () => 'Hoses on, crane away. The settings for this mould are loaded.', (w, f) => { if (!w.n) { w.n = 1; tool(true); TOOLS.blocks[w.to].visible = false; apply(w.to); hoses(false); } if (f > .5 && !w.k) { w.k = 1; hoses(true); } hookTo(V3(-.99, AX + .87, 0), V3(-.99, 4.4, 0), f); }],
+  [1.3, w => `Ready to make: ${PRODUCTS[w.to].name.toLowerCase()}.`, (w, f) => { w.open = ease(f); sim.doorTo = 0; hookTo(V3(-.99, 4.4, 0), V3(RACK.x + 1.15, 4.4, RACK.z), f); }]
+], LONG = STEPS.reduce((a, s) => a + s[0], 0);
+function swapping(dt) {
+  const w = swap; w.t += dt * Math.max(1, sim.speed); let [d, say, go] = STEPS[w.i]; w.say = say(w);
+  while (w.t >= d) { go(w, 1); w.t -= d; if (++w.i >= STEPS.length) return endSwap(); [d, say, go] = STEPS[w.i]; w.say = say(w); }
+  go(w, w.t / d); let a = w.t; for (let i = 0; i < w.i; i++) a += STEPS[i][0]; w.done = a / LONG;
+}
+function swapCam(dt) {
+  const w = swap, v = focus && focus.v; if (!v) return; const a = w.i < 2 || w.i > 8 || !w.at ? TOOLS.home : w.at, q = clamp((a.x + .99) / -4.6, 0, 1), k = 1 - Math.exp(-dt * 2.6);
+  const p = [.55 - 2.2 * q, 2.35 + .1 * q, 2.75 + 2.6 * q], t = [a.x, a.y + (q > .02 && q < .98 ? .1 : 0), a.z]; for (let i = 0; i < 3; i++) { v[0][i] += (p[i] - v[0][i]) * k; v[1][i] += (t[i] - v[1][i]) * k * 1.5; }
+}
+function endSwap() {                                         /* also what Skip does: everything where it belongs */
+  const w = swap; if (!w) return; tool(true); swap = null; if ($('prod').value !== w.to) apply(w.to); hoses(true); fitted(); sim.door = sim.doorTo = 0; TOOLS.crane(RACK.x + 1.15, 4.4, RACK.z, Math.PI / 2, false); document.body.classList.remove('film', 'swap'); focus = null; document.body.classList.remove('focus'); back(); toast(`${PRODUCTS[w.to].name}: mould fitted, settings loaded. Press Start, or watch one being made.`);
+}
+/* small pictures of the products, rendered from the same solids the machine makes */
+function portraits() {
+  const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 220 / 160, .05, 5), c = new Cut(), lamp = new THREE.DirectionalLight(0xffffff, 1.5); s.environment = scene.environment; s.background = new THREE.Color(0x253040); lamp.position.set(-.6, 1.1, 1.2); s.add(lamp, new THREE.HemisphereLight(0xffffff, 0x8a8f98, .5)); cam.position.z = 1; renderer.setPixelRatio(1); renderer.setSize(220, 160, false);
+  for (const k of KEYS) {
+    const q = PRODUCTS[k], p = layout(geoOf(k, { ...q.geo, h: q.set.h }), 1), m = new THREE.Mesh(partGeo(p), plastic(c, p.round)), g = new THREE.Group(); dress(m.material, p, q.set.mat, 1, null, .004, 1); m.material.u.uFill.value = 9; warm(m.material, new THREE.Color(q.color), 0); m.position.x = -p.D / 2; g.add(m); s.add(g); g.quaternion.setFromEuler(new THREE.Euler(.42, k === 'strip' || k === 'case' ? -.45 : -.35, 0)).multiply(stand(p));
+    const z = Math.max(p.D * (p.round ? 1 : 0), p.H); g.scale.setScalar(.355 / z * (p.shape === 'cup' ? .92 : p.round ? .88 : 1)); renderer.render(s, cam); const cv = document.createElement('canvas'); cv.width = 220; cv.height = 160; cv.getContext('2d').drawImage(canvas, 0, 0); thumbs[k] = cv; s.remove(g); m.geometry.dispose(); m.material.dispose();
+    const b = document.createElement('button'); b.dataset.k = k; b.append(cv, Object.assign(document.createElement('span'), { textContent: q.name })); b.onclick = () => changeTo(k); $('prods').append(b);
+  }
+  size();
+}
+const signOf = k => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#253040'; g.fillRect(0, 0, 512, 256); g.drawImage(thumbs[k], 18, 48, 220, 160); g.fillStyle = PRODUCTS[k].color; g.fillRect(0, 0, 512, 22); g.fillStyle = '#fff'; g.font = '700 46px Inter,Arial,sans-serif'; g.textBaseline = 'middle'; PRODUCTS[k].name.split(' ').forEach((t, i, a) => g.fillText(t, 254, 138 + (i - (a.length - 1) / 2) * 56, 246)); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+
 /* ------------------------------------------------------------ watch one part from pellet to hand */
 function watchOne() {
+  if (swap) return;
   if (watch) return endWatch(); if (!cached.coolingValid) return start(); if (sim.mode === 'man') setMode('auto'); if (held) letGo(); if (focus) closeCard(); if (panel) openPanel(false); if (sim.doorTo) { sim.doorTo = 0; } if (document.pointerLockElement) document.exitPointerLock();
   sim.door = 0; ME.door(0); if (ME.isX) setX(false); sim.t = 0; sim.stage = 'CLOSING'; sim.released = false; sim.once = true; sim.run = true; sync(); watch = { t: 0, f: null };
   fly('melt'); focus.v = [[-.45, 1.92, 1.25], [-.98, 1.6, 0]]; span = [.95, -.78]; cutIt(0); document.body.classList.add('film'); if (sim.speed > 1) setSpeed(1);
@@ -432,25 +516,25 @@ function endWatch(keep) { if (!watch) return; watch = null; ghost(false); docume
 
 function figs() {
   const id = $('card').dataset.id, row = ([a, b]) => `<div class="fg"><span>${a}</span><b>${b}</b></div>`;
-  if (id === 'made') { if (!held || !held.f) return; const f = held.f, r = f.r, s = 1 - f.S, a = r.geo.type === 'disc' ? `Ø ${(2000 * r.geo.R * s).toFixed(2)} mm` : `${(r.geo.L * 1000 * s).toFixed(2)} × ${(r.geo.W * 1000 * s).toFixed(2)} mm`;
-    $('cFigs').innerHTML = [...(f.fill < .995 ? [] : [['Size once cold', a]]), ['Flat wall', (r.geo.h * 1000).toFixed(1) + ' mm'], ['Linear shrinkage', (f.S * 100).toFixed(2) + ' %'], ['Weight of the flat wall', (r.V * 1e6 * f.fill / r.mat.v25).toFixed(1) + ' g'], ['Left the mould at', f.T.toFixed(0) + ' °C'], ['Stress at the surface', (r.residual.surface / 1e6).toFixed(1) + ' MPa'], ['Stress in the middle', '+' + (r.residual.core / 1e6).toFixed(1) + ' MPa']].map(row).join('') + `<div class="src"><b>Calculated</b> from your settings. The rim, ribs and lettering are drawn, at ${f.p.k.toFixed(1)}× real size.</div>`; return; }
+  if (id === 'made') { if (!held || !held.f) return; const f = held.f, r = f.r, s = 1 - f.S, o = r.geo, mm = v => (v * 1000 * s).toFixed(2), a = o.type === 'cup' ? `Ø ${mm(2 * o.R)} × ${mm(o.H)} mm` : o.type === 'disc' ? `Ø ${mm(2 * o.R)} mm` : `${mm(o.L)} × ${mm(o.W)} mm`, w = f.shape === 'gear' ? 'Web' : o.type === 'cup' ? 'Wall' : 'Flat wall';
+    $('cFigs').innerHTML = [...(f.fill < .995 ? [] : [[o.type === 'cup' ? 'Mean size once cold' : 'Size once cold', a]]), [w, (r.geo.h * 1000).toFixed(1) + ' mm'], ['Linear shrinkage', (f.S * 100).toFixed(2) + ' %'], ['Weight of the ' + w.toLowerCase(), (r.V * 1e6 * f.fill / r.mat.v25).toFixed(1) + ' g'], ['Left the mould at', f.T.toFixed(0) + ' °C'], ['Stress at the surface', (r.residual.surface / 1e6).toFixed(1) + ' MPa'], ['Stress in the middle', '+' + (r.residual.core / 1e6).toFixed(1) + ' MPa']].map(row).join('') + `<div class="src"><b>Calculated</b> from your settings. ${{ cup: 'The taper, rim and lettering are drawn', cap: 'The thread, grip and lettering are drawn', gear: 'Only the web is calculated: the teeth and the thicker hub are drawn, and a real hub cools slower', case: 'The rim, camera opening and lettering are drawn' }[f.shape] || 'The rim, ribs and lettering are drawn'}, at ${f.p.k.toFixed(1)}× real size.</div>`; return; }
   const p = INFO[id]; if (p) $('cFigs').innerHTML = [...(p.fig(cached) || []), ...(id === 'melt' || id === 'skin' ? [['Shown at', ME.R.p.k.toFixed(1) + '× real size']] : [])].map(row).join('') + '<div class="src"><b>Calculated</b> values. The shape of the part is schematic.</div>';
 }
 const step = d => { if (!focus) return; const i = ORDER.indexOf(focus.id); openCard(ORDER[(i + d + ORDER.length) % ORDER.length]); };
 function closeCard() { const was = held; letGo(); if (watch) { watch = null; ghost(false); document.body.classList.remove('film'); } if (!focus && !was) return; const z = focus ? focus.z0 : null; focus = null; if (z === null) { if (cutTo !== null) cutIt(null); } else { span = [.95, -.78]; cutIt(z); } $('card').classList.remove('on'); document.body.classList.remove('focus'); back(); }
 /* hand the keyboard and mouse back to walking after a menu */
 function back() { if (document.activeElement && document.activeElement !== canvas) document.activeElement.blur(); canvas.focus({ preventScroll: true }); mouse = null; edge = 0; if (everLocked) lock(); }
-function openPanel(on) { panel = on; $('panel').classList.toggle('on', on); document.body.classList.toggle('panel', on); if (on && document.pointerLockElement) document.exitPointerLock(); if (!on && focus && focus.id === 'hmi' && !$('card').classList.contains('on')) closeCard(); else if (!on && !focus) back(); }
-function setX(on) { if (on && cutTo !== null) { cutIt(null); cutNow = null; } ME.xray(on); $('xBtn').classList.toggle('on', on); }
+function openPanel(on) { if (swap && on) return; panel = on; $('panel').classList.toggle('on', on); document.body.classList.toggle('panel', on); if (on && document.pointerLockElement) document.exitPointerLock(); if (!on && focus && focus.id === 'hmi' && !$('card').classList.contains('on')) closeCard(); else if (!on && !focus) back(); }
+function setX(on) { if (swap && on) return; if (on && cutTo !== null) { cutIt(null); cutNow = null; } ME.xray(on); $('xBtn').classList.toggle('on', on); }
 let tt = 0; function toast(s) { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 3600); }
 function enter() { entered = true; $('intro').classList.add('gone'); document.body.classList.add('in'); canvas.focus({ preventScroll: true }); lock(); }
 
-$('cClose').onclick = closeCard; $('cPrev').onclick = () => step(-1); $('cNext').onclick = () => step(1);
-$('runBtn').onclick = start; $('pStart').onclick = start; $('panelBtn').onclick = () => openPanel(!panel); $('panelClose').onclick = () => openPanel(false);
+$('skipBtn').onclick = endSwap; $('cClose').onclick = closeCard; $('cPrev').onclick = () => step(-1); $('cNext').onclick = () => step(1);
+$('runBtn').onclick = start; $('pStart').onclick = start; $('panelBtn').onclick = () => openPanel(!panel); $('prodBtn').onclick = () => { openPanel(true); $('panel').scrollTop = 0; }; $('panelClose').onclick = () => openPanel(false);
 $('xBtn').onclick = () => setX(!ME.isX); $('doorBtn').onclick = toggleDoor; $('partsBtn').onclick = () => openCard(focus ? focus.id : 'mould-core'); $('cutBtn').onclick = toggleCut; $('watchBtn').onclick = watchOne; $('cTake').onclick = takeOut;
 $('lastBtn').onclick = () => { const f = [...free].reverse().find(x => x.no); f ? hold(f) : toast('No part yet. Press "Watch a part being made" or start the machine.'); };
-$('cOpen').onclick = () => { if (held) { held.to = held.to > 0 ? 0 : .5; if (held.to) { held.aim = null; if (held.sel) pick(held.sel); held.aim = null; held.turn = held.f ? 1.0 : .45; } $('cCut').value = held.to * 100; $('cOpen').textContent = held.to ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !held.to); } else cutIt(cutTo === null ? (span[0] + span[1]) / 2 : null); };
-$('cCut').oninput = () => { const v = $('cCut').value / 100; if (held) { if (v && !held.to) { if (held.sel) pick(held.sel); held.aim = null; held.turn = held.f ? 1.0 : .45; } held.to = held.cut = v; $('cOpen').textContent = v ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !v); } else { const z = span[0] + (span[1] - span[0]) * v; cutIt(v ? z : null); if (v) cutNow = z; } };
+$('cOpen').onclick = () => { if (held) { held.to = held.to > 0 ? 0 : .5; if (held.to) { held.aim = null; if (held.sel) pick(held.sel); held.aim = null; held.turn = held.open || .45; } $('cCut').value = held.to * 100; $('cOpen').textContent = held.to ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !held.to); } else cutIt(cutTo === null ? (span[0] + span[1]) / 2 : null); };
+$('cCut').oninput = () => { const v = $('cCut').value / 100; if (held) { if (v && !held.to) { if (held.sel) pick(held.sel); held.aim = null; held.turn = held.open || .45; } held.to = held.cut = v; $('cOpen').textContent = v ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !v); } else { const z = span[0] + (span[1] - span[0]) * v; cutIt(v ? z : null); if (v) cutNow = z; } };
 $('cNames').onclick = () => { names = !names; $('cNames').textContent = names ? 'Hide names' : 'Show names'; if (held && held.sel) pick(held.sel); }; $('mTemp').onclick = () => mode(0); $('mStress').onclick = () => mode(1); $('mPlain').onclick = () => mode(2);
 $('mAuto').onclick = () => setMode('auto'); $('mMan').onclick = () => setMode('man'); for (const k of ['lvMould', 'lvScrew', 'lvPin']) $(k).oninput = lever;
 $('belt').oninput = () => { sim.belt = +$('belt').value; $('beltV').textContent = sim.belt ? sim.belt + '×' : 'stopped'; }; $('mat').addEventListener('change', () => { $('Te').value = DB.materials[$('mat').value].T_eject; });
@@ -462,12 +546,12 @@ document.querySelectorAll('#bar button').forEach(b => b.addEventListener('click'
 const SAY = {
   IDLE: () => 'Walk to the control panel beside the yellow door and press START.', CLOSING: () => 'The toggle straightens and locks the mould shut.',
   FILLING: r => `The screw pushes melt into the cavity. Pressure climbs to ${(r.p_gate / 1e6).toFixed(1)} MPa.`, PACKING: r => `${(r.p_hold / 1e6).toFixed(0)} MPa is held to make up for shrinkage.`,
-  COOLING: r => `The ${(r.geo.h * 1000).toFixed(1)} mm wall needs ${r.t_cool.toFixed(2)} s to reach ${r.T_eject} °C.`, EJECTION: () => 'The mould opens and the pins push the parts onto the conveyor.'
+  COOLING: r => `The ${(r.geo.h * 1000).toFixed(1)} mm wall needs ${r.t_cool.toFixed(2)} s to reach ${r.T_eject} °C.`, EJECTION: () => 'The mould opens. ' + making().eject
 };
 let hudT = -1;
 function hud(r, Tn, now) {
-  if (now - hudT < .12) return; hudT = now; $('stage').textContent = guardOpen() ? 'GUARD OPEN' : sim.stage === 'IDLE' ? 'READY' : sim.stage + (sim.run || sim.mode === 'man' ? '' : ' (paused)'); $('stage').dataset.s = guardOpen() ? 'GUARD' : sim.stage;
-  const say = guardOpen() ? 'The machine cannot run until the door is closed.' : sim.mode === 'man' ? hint(r) : watch && watch.f ? 'Following your part along the conveyor.' : watch && watch.shut ? { FILLING: 'The front half of the mould is hidden here. Melt runs in from the centre, shown slowed down.', PACKING: SAY.PACKING(r), COOLING: `The heat leaves through the steel: ${sim.T.toFixed(0)} °C now, out at ${r.T_eject} °C.`, EJECTION: 'The pins push the lids off the core.' }[sim.stage] || SAY[sim.stage](r) : SAY[sim.stage](r); $('clock').textContent = say; $('mHint').textContent = say; const T = r.t_cycle; $('prog').style.width = (sim.stage === 'IDLE' || sim.mode === 'man' ? 0 : 100 * sim.t / T) + '%'; $('hT0').textContent = r.T_mould + ' °C'; $('hT1').textContent = r.T_melt + ' °C';
+  if (now - hudT < .12) return; hudT = now; $('stage').textContent = swap ? 'MOULD CHANGE' : guardOpen() ? 'GUARD OPEN' : sim.stage === 'IDLE' ? 'READY' : sim.stage + (sim.run || sim.mode === 'man' ? '' : ' (paused)'); $('stage').dataset.s = swap ? 'SWAP' : guardOpen() ? 'GUARD' : sim.stage;
+  const say = swap ? swap.say : guardOpen() ? 'The machine cannot run until the door is closed.' : sim.mode === 'man' ? hint(r) : watch && watch.f ? 'Following your part along the conveyor.' : watch && watch.shut ? { FILLING: 'The front half of the mould is hidden here. Melt runs in from the centre, shown slowed down.', PACKING: SAY.PACKING(r), COOLING: `The heat leaves through the steel: ${sim.T.toFixed(0)} °C now, out at ${r.T_eject} °C.`, EJECTION: making().eject }[sim.stage] || SAY[sim.stage](r) : SAY[sim.stage](r); $('clock').textContent = say; $('mHint').textContent = say; const T = r.t_cycle; $('prog').style.width = (swap ? 100 * swap.done : sim.stage === 'IDLE' || sim.mode === 'man' ? 0 : 100 * sim.t / T) + '%'; $('hT0').textContent = r.T_mould + ' °C'; $('hT1').textContent = r.T_melt + ' °C';
   $('doorBtn').textContent = sim.doorTo ? 'Close guard' : 'Open guard';
   $('readout').innerHTML = [['Part temperature', Tn.toFixed(0), '°C'], ['Filling pressure', (r.p_gate / 1e6).toFixed(1), 'MPa'], ['Clamp force', r.F_clamp_t.toFixed(1), 't'], ['Cooling time', r.t_cool.toFixed(2), 's'], ['Cycle time', r.t_cycle.toFixed(2), 's'], ['Output', r.shotsPerHour.toFixed(0), '/h'], ['Shrinkage', (r.S_l * 100).toFixed(2), '%'], ['Filling time', r.t_fill.toFixed(2), 's'], ['Parts made', sim.made, '']].map(([a, b, c]) => `<div class="rd"><span>${a}</span><b>${b}<i>${c}</i></b></div>`).join('') + '<div class="src"><b>Calculated</b> by the solver. The machine and hall are a schematic model.</div>';
   const bad = r.flags.filter(f => f.level === 'bad' || f.level === 'warn'); $('alarm').innerHTML = bad.slice(0, 2).map(b => `<div class="al ${b.level}">${b.msg}</div>`).join(''); if (focus && $('card').classList.contains('on')) figs();
@@ -488,14 +572,14 @@ async function boot() {
   /* the hall lights the machines: capture it from where the machine stands */
   const es = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer); es.add(hall); const fl = new THREE.Mesh(floor.mesh.geometry, new THREE.MeshBasicMaterial({ map: T.floor })); es.add(fl);
   const grp = new THREE.Group(); grp.add(hall, fl); grp.position.set(0, -1.7, -2.5); es.add(grp); const env = pm.fromScene(es, 0, .1, 60).texture; scene.add(hall); scene.environment = env;
-  scene.add(floor.mesh); const props = buildProps(T, scene); ME = buildMachines(T, renderer, scene); build(cached);
+  scene.add(floor.mesh); const props = buildProps(T, scene); ME = buildMachines(T, renderer, scene); build(cached); portraits(); TOOLS = buildTooling(ME.M, scene, KEYS, Object.fromEntries(KEYS.map(k => [k, signOf(k)])), props.blob); fitted();
   for (const z of [0, -8.5, -17]) { const l = [props.blob(-.7, z, 6.3, 1.75, .95), props.blob(2.4, z, 2.7, 1.75, .8)]; props.blob(-.98, z + 1.4, .9, 1.4, .5); if (!z) under = l.map(m => [m.material, m.material.opacity]); }
   crateBox = new THREE.Mesh(crateGeo(.6, .3, .42), props.crateMat); crateBox.position.set(Xp, .004, 2.13); crateBox.castShadow = crateBox.receiveShadow = true; crateBox.n = 0; scene.add(crateBox); props.blob(Xp, 2.13, .7, .5, .8);
   scene.add(new THREE.HemisphereLight(0xffffff, 0xc9c5bd, .55)); const sun = new THREE.DirectionalLight(0xfff3e0, 1.15); sun.position.set(-7, 11, 7.5); sun.target.position.set(0, 0, -1); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 30 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 5; scene.add(sun, sun.target);
   setX(false); sync(); ME.solid(0); camera.position.set(0, 1.7, 3); camera.updateMatrixWorld(); renderer.compile(scene, camera); ME.solid(null);
   const h = new URLSearchParams(location.hash.slice(1)).get('part'); if (h && VIEW[h]) $('go').addEventListener('click', () => setTimeout(() => openCard(h), 60)); $('go').disabled = false; $('go').textContent = 'Walk in'; $('intro').classList.add('ready');
-  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
+  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
   else requestAnimationFrame(frame);
 }
 boot().catch(e => { console.error(e); $('go').textContent = 'Could not load'; $('err').textContent = String(e.message || e); });

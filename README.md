@@ -17,10 +17,9 @@ predicted response through virtual sensors, live graphs and a schematic process 
 
 ## 1. Running it
 
-Open `index.html` in a modern browser. There is **no build step and no package to install**.
-
-Because the dashboard loads `data/materials.json` with `fetch`, most browsers need it to be served
-over HTTP rather than opened from the file system:
+There is **no build step and no package to install**, but the pages have to be served over HTTP:
+double-clicking `index.html` does not work, because browsers do not load modules and data from the
+file system. From this folder:
 
 ```bash
 python3 -m http.server 8000
@@ -40,7 +39,7 @@ python3 -m http.server 8000
 ## 2. What the model calculates
 
 Everything below is computed in `js/physics.js`. The same equations are implemented independently
-in `tools/validate.py`, and the two agree to one part in 10⁶ on the reference case.
+in `tools/validate.py`, and the two agree to one part in 10⁶ on both reference cases.
 
 ### Melt rheology (Ch. 3)
 
@@ -66,6 +65,18 @@ Centre-gated disc (radius `R`):
 p_gate  = (2m/h)·[(2n+1)Q/(nπh²)]^n · R^(1−n)/(1−n)
 F_clamp = [(1−n)/(3−n)]·π·R²·p_gate
 ```
+
+Centre-gated cup (radius `R`, height `H`): the base is a disc, and the wall, unrolled, is a strip of
+width `2πR` and length `H` that fills after it:
+
+```
+p_gate  = Δp_base + Δp_wall
+F_clamp = π·R²·[Δp_wall + (1−n)/(3−n)·Δp_base]
+```
+
+While the cavity fills, the disc needs `p ∝ (share of the volume)^((1−n)/2)`, because the front radius
+grows with the square root of the volume. The plotted filling curve and the length of a short shot
+use this; the peak values above do not depend on it.
 
 **Frozen-layer correction.** Pure isothermal theory under-predicts the filling pressure because it
 ignores the skin that solidifies while the cavity fills. The model narrows the flow channel to
@@ -142,7 +153,9 @@ The brief asks for this distinction to be explicit, so it is marked on screen:
 
 - Because filling is isothermal, the predicted pressure is a **lower bound**; a real machine needs more.
 - No weld lines, air traps, sink marks, warpage direction, fibre orientation or mould deflection.
-- Single material, single cavity geometry, no hot runner and no sequential valve gating.
+- The cup is treated as straight-sided; its draft, rim and the cap's thread are not in the flow calculation.
+- The gear is calculated as a plain disc with the thickness of its web. Teeth, hub and rim are drawn only.
+- One material at a time, no hot runner and no sequential valve gating.
 - Shrinkage is a trend indicator, not a dimensional prediction — do not size a tool from it.
 - It is a teaching and process-monitoring aid, not a substitute for a 3-D filling simulation.
 
@@ -150,7 +163,7 @@ The brief asks for this distinction to be explicit, so it is marked on screen:
 
 ## 6. Reproducing the reference example
 
-The stored case is a **PP centre-gated disc lid, R = 60 mm, h = 2 mm, 2 cavities**, moulded at
+The first stored case is a **PP centre-gated disc lid, R = 60 mm, h = 2 mm, 2 cavities**, moulded at
 230 °C melt / 30 °C mould, 1.0 s fill, 35 MPa hold, 3 s packing.
 
 ```bash
@@ -185,6 +198,9 @@ To see the same case in the dashboard, select **PP**, cavity type **Centre-gated
 h = 2.0 mm, 2 cavities, melt 230 °C, mould 30 °C, fill 1.0 s, hold 35 MPa, packing 3.0 s. The tiles
 show 7.9 MPa peak filling pressure, 2.1 t clamp force, 4.48 s cooling and 687 parts/h.
 
+The script then checks a second case the same way: a **PP drinking cup, R = 33 mm, H = 90 mm,
+h = 1.4 mm** (`tools/reference_cup.json`): 39.0 MPa, 9.8 t and 2.18 s of cooling.
+
 `python3 tools/validate.py --write` regenerates the stored expected values after a model change.
 
 ---
@@ -195,7 +211,9 @@ show 7.9 MPa peak filling pressure, 2.1 t clamp force, 4.48 s cooling and 687 pa
 index.html              the factory you walk into (first person, Three.js)
 js/game.js              walking, the control panel, guard interlock, inspecting, running the cycle
 js/machine.js           the machine's geometry in metres, and pose(), which moves it
-js/product.js           the moulded lid: a closed solid, its mould layout and what its cut face shows
+js/catalog.js           the six products: size, material, settings and how each mould works
+js/product.js           the moulded part: a closed solid, its mould layout and what its cut face shows
+js/revolve.js           the round parts (cup, thermos cap, gear) and the steel that shapes them
 js/cut.js               cutting solids open and drawing the cut faces
 js/skin.js              projects the painted elevations back onto that geometry
 js/world.js             the hall, floor reflections, props and the line of machines
@@ -214,7 +232,8 @@ assets/stage-*.jpg      the four machine plates (see §9)
 assets/hall.jpg         factory backdrop for the 3-D view
 data/materials.json     power-law, thermal, PvT and mechanical data + sources
 tools/validate.py       recomputes the reference case and checks it
-tools/reference_case.json   the stored reference case and expected values
+tools/reference_case.json   the stored disc case and expected values
+tools/reference_cup.json    the stored cup case and expected values
 ```
 
 ### Walking the floor
@@ -224,11 +243,25 @@ or **W A S D** walk in all four directions, **Shift** runs,
 **E** or a click uses whatever you are looking at. On a phone the left thumb walks and the right
 thumb looks.
 
+- **Choose the product.** On the control panel (or by clicking a mould in the rack) pick one of six:
+  rectangular lid, round lid, phone case, drinking cup, thermos cap or gear wheel. The crane takes
+  the old mould out, puts it in the rack and fits the new one; **Skip** goes straight to the end.
+  The material, wall, temperatures and times for that product are loaded and can then be changed.
+  One sample of each product is kept on the bench.
+
+  | Product | Calculated as | How it leaves the mould |
+  |---|---|---|
+  | Rectangular lid, phone case | film-gated strip | ejector pins |
+  | Round lid | centre-gated disc | ejector pins |
+  | Drinking cup | base disc + unrolled wall | stripper ring round the rim, air valve in the base |
+  | Thermos cap | base disc + unrolled wall | cores turned out of the thread by a rack and gears |
+  | Gear wheel | disc of the web's thickness | ejector pins on the web |
+
 - **Run it.** Press START on the machine's own control panel. Its screen plots the calculated
   cavity pressure. The toggle folds, the screw strokes, the parts fill, cool, drop onto the
   conveyor and collect in the crate, all on the solver's times.
 - **Watch a part being made** (V). The front half of the mould is taken away so that you see the
-  lids fill, glow and cool, get pushed off the core and ride out on the conveyor; then the finished
+  parts fill, glow and cool, get pushed off the core and ride out on the conveyor; then the finished
   part is put in your hand. Filling is shown at 0.4 of its real speed here.
 - **Pick a part up.** Click any part on the conveyor or in the crate. Turn it over, cut it open
   with the slider, and colour the cut by the temperature through the wall or by the frozen-in
@@ -241,9 +274,10 @@ thumb looks.
 - **Guard.** Open the yellow door and the interlock stops the machine; it will not start again
   until the door is closed.
 
-**Marks from the mould.** Each lid carries the marks this mould would leave: gate mark, ejector pin
-marks, parting line, flow lines, sink marks, weld line behind the hanging hole, vent marks, drag marks,
-date clock and cavity number, plus flash when there is any. Tapping a name turns the lid to the mark.
+**Marks from the mould.** Each part carries the marks this mould would leave: gate mark, ejector pin
+marks (on the cup a stripper ring and air valve ring instead), parting line, flow lines, sink marks, weld line behind a hole, vent marks, drag marks,
+date clock and cavity number, plus flash when there is any. Tapping a name turns the part to the mark.
+A short shot only carries the marks that the melt reached.
 They sit where the gate, pins, vents, ribs and hole of the modelled mould are. Two of them follow the
 solver: flow and weld lines get stronger with the frozen share of the wall at the end of filling
 (`2*s_f/h`), and sinks deepen with the linear shrinkage `S_l`. How deep or how visible any mark looks is
@@ -263,7 +297,8 @@ filling a small fixed fraction of the filling time is used so that the skin can 
 How the picture is made: the machine is a 3-D model in metres. It was rendered flat from the
 front, back and both ends, each render was painted photorealistically by Gemini, and `skin.js`
 projects the paintings back onto the same model. The hall's walls, roof and floor were made the
-same way from scale drawings. The moulded parts are drawn up to 2.5 times real size so that they can be
+same way from scale drawings. The ground steel of the moulds and the bench top are Gemini
+textures laid on modelled blocks. The moulded parts are drawn up to 2.5 times real size so that they can be
 seen, and at most four cavities are drawn; the numbers always use the real values.
 
 ### The two stages (dashboard.html)

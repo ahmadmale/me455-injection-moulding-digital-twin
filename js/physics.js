@@ -23,12 +23,17 @@ export function viscosity(mat, T_melt, gammadot) {
 
 /* ---------------------------------------------------------------------
    2. CAVITY GEOMETRY
-   Two cavity types, both standard ME455 Ch.6b cases.
+   Two cavity types, both standard ME455 Ch.6b cases, and a cup made of the
+   two in series: a disc (the base) and then a strip (the wall, unrolled).
    --------------------------------------------------------------------- */
 export function cavity(geo) {
   if (geo.type === 'disc') {
     const R = geo.R, h = geo.h;
     return { V: Math.PI * R * R * h, A_proj: Math.PI * R * R, flowLength: R };
+  }
+  if (geo.type === 'cup') {                         // R = mean radius, H = height
+    const { R, H, h } = geo;
+    return { V: (Math.PI * R * R + 2 * Math.PI * R * H) * h, A_proj: Math.PI * R * R, flowLength: R + H };
   }
   const L = geo.L, W = geo.W, h = geo.h;
   return { V: L * W * h, A_proj: L * W, flowLength: L };
@@ -47,6 +52,12 @@ export function cavity(geo) {
        gammadot_w(r) = (2n+1) Q / (n pi r h^2)
        p_gate        = (2m/h) * [(2n+1)Q/(n pi h^2)]^n * R^(1-n)/(1-n)
        F_clamp       = [(1-n)/(3-n)] * pi R^2 * p_gate
+
+   Cup, gated in the centre of its base (radius R, wall height H):
+       dp_base = the disc result,  dp_wall = the strip result with W = 2 pi R, L = H
+       p_gate  = dp_base + dp_wall          (same Q through both; gammadot_w agrees at r = R)
+       F_clamp = pi R^2 * { dp_wall + [(1-n)/(3-n)] * dp_base }
+                 (only the base faces the clamp; the wall pressure acts sideways)
    --------------------------------------------------------------------- */
 export function frozenLayer(mat, t_fill, Cf) {
   // s_f ~ Cf * sqrt(alpha * t_fill)  - growth of the solidified skin during filling
@@ -61,7 +72,7 @@ export function filling(mat, geo, T_melt, t_fill, Cf) {
   // Melt flows only through the still-molten core: h_eff = h - 2 s_f
   const s_f = frozenLayer(mat, t_fill, Cf);
   const h = Math.max(geo.h - 2 * s_f, 0.3 * geo.h);
-  let gammadot_w, p_gate, F_clamp, profile;
+  let gammadot_w, p_gate, F_clamp, profile, dp_base = 0, dp_wall = 0;
 
   if (geo.type === 'disc') {
     const R = geo.R;
@@ -71,6 +82,15 @@ export function filling(mat, geo, T_melt, t_fill, Cf) {
     F_clamp = ((1 - n) / (3 - n)) * Math.PI * R * R * p_gate;
     // p(r) = p_gate * [1 - (r/R)^(1-n)]
     profile = (x) => p_gate * (1 - Math.pow(Math.max(x, 1e-9), 1 - n) / Math.pow(R, 1 - n));
+  } else if (geo.type === 'cup') {
+    const { R, H } = geo;
+    const K = (2 * n + 1) * Q / (n * Math.PI * h * h);
+    gammadot_w = K / R;
+    dp_base = (2 * m / h) * Math.pow(K, n) * Math.pow(R, 1 - n) / (1 - n);
+    dp_wall = (2 * H / h) * m * Math.pow(gammadot_w, n);
+    p_gate = dp_base + dp_wall;
+    F_clamp = Math.PI * R * R * (dp_wall + ((1 - n) / (3 - n)) * dp_base);
+    profile = (x) => x < R ? dp_wall + dp_base * (1 - Math.pow(Math.max(x, 1e-9) / R, 1 - n)) : dp_wall * (1 - (x - R) / H);
   } else {
     const W = geo.W, L = geo.L;
     gammadot_w = (2 * (2 * n + 1) / n) * Q / (W * h * h);
@@ -84,10 +104,33 @@ export function filling(mat, geo, T_melt, t_fill, Cf) {
     Q, m, gammadot_w, s_f, h_eff: h,
     eta: m * Math.pow(gammadot_w, n - 1),
     tau_w: m * Math.pow(gammadot_w, n),
-    p_gate, F_clamp,
+    p_gate, F_clamp, dp_base, dp_wall,
     A_proj: c.A_proj, V: c.V, flowLength: c.flowLength,
     pressureAlongFlow: profile
   };
+}
+
+/* Pressure needed at the gate when a fraction f of the volume is in (constant Q), and
+   the other way round: how much of the part a limited pressure can fill.
+   In a disc r ~ sqrt(volume), so p ~ f^((1-n)/2). */
+export function pressureAtFill(res, f) {
+  const n = res.mat.n; f = Math.min(1, Math.max(0, f));
+  if (res.geo.type === 'disc') return res.p_gate * Math.pow(f, (1 - n) / 2);
+  if (res.geo.type === 'cup') {
+    const b = res.geo.R / (res.geo.R + 2 * res.geo.H);      // share of the volume that is base
+    return f < b ? res.dp_base * Math.pow(f / b, (1 - n) / 2) : res.dp_base + res.dp_wall * (f - b) / (1 - b);
+  }
+  return res.p_gate * f;
+}
+export function reach(res, p_max) {
+  if (res.p_gate <= p_max) return 1;
+  const n = res.mat.n, e = 2 / (1 - n);
+  if (res.geo.type === 'disc') return Math.pow(p_max / res.p_gate, e);
+  if (res.geo.type === 'cup') {
+    const b = res.geo.R / (res.geo.R + 2 * res.geo.H);
+    return p_max < res.dp_base ? b * Math.pow(p_max / res.dp_base, e) : b + (1 - b) * (p_max - res.dp_base) / res.dp_wall;
+  }
+  return p_max / res.p_gate;
 }
 
 /* ---------------------------------------------------------------------
@@ -182,7 +225,7 @@ export function residualStress(mat, h, T_nf, T_mould) {
    p_hold) and the TIMES (t_fill, t_pack, t_cool) are calculated.
    --------------------------------------------------------------------- */
 export function pressureTrace(res, nPoints = 420) {
-  const { t_fill, t_pack, t_cool, p_gate, p_hold, geo, mat } = res;
+  const { t_fill, t_pack, t_cool, p_hold } = res;
   const t_end = t_fill + t_pack + t_cool;
   const pts = [];
   const sealFrac = 0.45;                       // gate seals partway into cooling
@@ -191,10 +234,7 @@ export function pressureTrace(res, nPoints = 420) {
     const t = t_end * i / (nPoints - 1);
     let p, phase;
     if (t <= t_fill) {
-      // constant volumetric flow into a strip/disc -> pressure grows with flow length
-      p = p_gate * (geo.type === 'disc'
-            ? Math.pow(t / Math.max(t_fill, 1e-9), 1 - mat.n)
-            : (t / Math.max(t_fill, 1e-9)));
+      p = pressureAtFill(res, t / Math.max(t_fill, 1e-9));   // constant Q: time = share of the volume
       phase = PHASE.FILL;
     } else if (t <= t_fill + t_pack) {
       const x = (t - t_fill) / Math.max(t_pack, 1e-9);

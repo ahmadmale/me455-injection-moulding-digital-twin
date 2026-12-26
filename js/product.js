@@ -1,4 +1,5 @@
-/* product.js - the thing the machine actually makes.
+/* product.js - the things the machine actually makes: lids and a phone case here,
+   round products in revolve.js.
 
    A container lid: a flat wall of the thickness the solver uses, with a rim
    and stiffening ribs drawn round it. The flat wall is what physics.js
@@ -11,19 +12,28 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inject } from './cut.js';
+import { shapeOf, roundPart, depthMap, engraving, pinsR, roundTraces, ROUND, ROUND_FACE, ROUND_COLOR, ROUND_ROUGH, ROUND_NORMAL } from './revolve.js';
 
 /* how many, how large and where in the mould, all in drawn metres */
+const NOUN = { strip: 'lid', disc: 'lid', case: 'phone case', cup: 'cup', cap: 'thermos cap', gear: 'gear' };
 export function layout(geo, n) {
+  const shape = geo.shape || geo.type;
+  if (['cup', 'cap', 'gear'].includes(shape)) {
+    const p = { shape, noun: NOUN[shape], round: true, disc: true, real: geo, n: Math.min(4, Math.max(1, Math.round(n))), gap: .022, at: [] }; shapeOf(p, geo);
+    const rows = p.n > 1, cols = p.n > 2; for (let i = 0; i < p.n; i++) p.at.push({ y: rows ? (i % 2 ? -1 : 1) * (p.Rm + .022) : 0, z: cols ? (i < 2 ? -1 : 1) * (p.Rm + .020) : 0, dir: 1 });
+    p.key = [shape, p.n, p.D, p.T, p.Rm].map(v => +v === v ? v.toFixed(5) : v).join(); return p;
+  }
+  const phone = shape === 'case';
   const disc = geo.type === 'disc', L = disc ? 2 * geo.R : geo.L, W = disc ? 2 * geo.R : geo.W;
   n = Math.min(4, Math.max(1, Math.round(n)));
   const rows = n > 1 ? 2 : 1, cols = n > 2 ? 2 : 1, mH = rows === 2 ? .30 : disc ? .48 : .34, mW = cols === 2 ? .25 : .46;
-  const k = Math.min(2.5, mH / L, mW / W), H = L * k, B = W * k, T = Math.max(.0016, geo.h * k), D = Math.min(.05, Math.max(.2 * Math.min(H, B), 3.2 * T));
+  const k = Math.min(2.5, mH / L, mW / W), H = L * k, B = W * k, T = Math.max(.0016, geo.h * k), D = Math.min(.05, Math.max((phone ? .13 : .2) * Math.min(H, B), 3.2 * T));
   const gap = .022, at = [];
   for (let i = 0; i < n; i++) {
     const row = rows === 2 ? (i % 2 ? -1 : 1) : 1, col = cols === 2 ? (i < 2 ? -1 : 1) : 0;
     at.push({ y: rows === 1 && disc ? 0 : row * (H / 2 + gap), z: col * (B / 2 + .02), dir: row });
   }
-  return { disc, n, k, H, W: B, T, D, gap, at, r: disc ? H / 2 : Math.min(.022, B * .22, H * .22), hole: { y: (disc ? .34 : .36) * H, r: Math.min(.011, B * .09, H * .06) }, key: [disc, n, H, B, T, D].map(v => +v === v ? v.toFixed(5) : v).join() };
+  return { shape, noun: NOUN[shape], ribs: !phone, gx: D, travel: Math.max(.085, D + .02), eject: 'pins', disc, n, k, H, W: B, T, D, gap, at, r: disc ? H / 2 : Math.min(.022, B * .22, H * .22), hole: phone ? { y: .365 * H, r: Math.min(.019, B * .15, H * .08) } : { y: (disc ? .34 : .36) * H, r: Math.min(.011, B * .09, H * .06) }, key: [shape, n, H, B, T, D].map(v => +v === v ? v.toFixed(5) : v).join() };
 }
 
 /* outline of the lid, moved inwards by d */
@@ -39,6 +49,7 @@ export function outline(p, d, seg = 10) {
 
 const boxG = (x0, x1, y0, y1, z0, z1) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); return g.toNonIndexed(); };
 
+export const partGeo = (p, flash) => p.round ? roundPart(p, flash) : lid(p, flash);
 export function lid(p, flash) {
   const { T, D } = p, f = Math.min(T * .9, .006), fi = Math.min(T * .5, .004), prof = [];
   prof.push([-.0005, 0], [-.0010, .0004], [-.0010, .0012], [0, .0018]);              /* the bead is the parting line */
@@ -59,7 +70,7 @@ export function lid(p, flash) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
   /* stiffening ribs under the wall, and the ring marks left by the ejector pins */
   const b = T * .3, h = Math.min(D * .4, D - T - .002), x0 = D - T - h, x1 = D - T * .7, a = p.H / 2 - T * 1.02, c = p.W / 2 - T * 1.02, add = [];
-  if (h > .002) {
+  if (h > .002 && p.ribs) {
     const q = p.disc ? .84 : 1, w = p.W / 4; for (const z of [-w, w]) add.push(boxG(x0, x1, -a * q, a * q, z - b, z + b));
     for (const y of p.disc ? [-w, w] : [-a / 2, 0, a / 2]) add.push(boxG(x0, x1, y - b, y + b, -c * q, c * q));
   }
@@ -87,7 +98,7 @@ function smooth(g, lim) {
   g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
 }
 export const PIN = .0075;
-export const pinSpots = p => (p.disc ? [-.14, .14] : [-.34, .13]).flatMap(a => [-.365, .365].map(b => [a * p.H, b * p.W]));
+export const pinSpots = p => p.round ? pinsR(p) : (p.disc ? [-.14, .14] : [-.34, .13]).flatMap(a => [-.365, .365].map(b => [a * p.H, b * p.W]));
 export const ventSpots = p => p.disc ? [.5, 1.6, 2.64, 3.7, 4.78, 5.8].map(t => [Math.sin(t) * (p.r + .0014), Math.cos(t) * (p.r + .0014), -t + Math.PI / 2 + Math.PI]) : [-.32, -.16, 0, .16, .32].map(b => [p.H / 2 + .0014, b * p.W, 0]);
 
 /* lettering cut into the steel, so raised on the part. One picture for the show
@@ -140,17 +151,23 @@ float white(vec3 l){ float w=0.; vec2 q=l.yz; bool top=l.x>uD-uT*.6;
   if(l.x<.0014&&wall(vec3(uD*.5,uSgn*l.yz))<-.0014/uT) w+=.30*uMk.w;
   if(l.x<.0016&&wall(vec3(uD*.5,uSgn*l.yz))<.02) w+=.16*uMk.w;
   return w; }`;
-const FACE = `float s=wall(L), v=0.; if(s>1.) s=.5+.5*rib(L); s=clamp(s,0.,1.);
+const EDGE = `float s=wall(L), v=0.; if(s>1.) s=.5+.5*rib(L); s=clamp(s,0.,1.);`;
+const PAINT = `
   if(uMode<.5){ for(int i=0;i<9;i++){ float k=float(2*i+1); v+=4./(k*3.14159)*sin(k*3.14159*s)*exp(-k*k*uTau); } cap=heat(v); }
   else if(uMode<1.5){ float z=2.*s-1., g=1./3.-z*z; cap=g>0.?mix(vec3(.96),vec3(.82,.12,.10),min(1.,g*3.)):mix(vec3(.96),vec3(.10,.30,.78),min(1.,-g*1.5)); }
   else cap=uPlastic*(1.04+.12*(rnd(floor(L.xy*900.))-.5)*clamp(1.-fwidth(L.y)*500.,0.,1.));`;
-export function plastic(cut, lvl = 6) {
+export function plastic(cut, round = false, lvl = 6) {
   const m = new THREE.MeshPhysicalMaterial({ roughness: .36, clearcoat: .45, clearcoatRoughness: .22, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
   m.clippingPlanes = [cut.plane]; m.clipShadows = true;
   const u = m.u = { uPl: cut.u, uLvl: { value: lvl }, uDir: { value: 1 }, uNat: { value: 0 }, uRib: { value: new THREE.Vector4() }, uCap: { value: new THREE.Color(1, .5, .1) }, uFill: { value: 1.1 }, uMode: { value: 0 }, uTau: { value: 0 }, uD: { value: .03 }, uT: { value: .005 }, uDisc: { value: 0 }, uSgn: { value: 1 }, uSz: { value: new THREE.Vector4(.1, .1, .01, 0) }, uPlastic: { value: new THREE.Color() }, uHole: { value: new THREE.Vector4() }, uMk: { value: new THREE.Vector4() }, uPn: { value: [0, 1, 2, 3].map(() => new THREE.Vector2()) }, uTa: { value: null }, uTb: { value: null } };
-  m.onBeforeCompile = sh => { inject(sh, u, FACE, HEAT + MARKS);
+  if (round) { Object.assign(u, { uRv: { value: new THREE.Vector4() }, uTh: { value: new THREE.Vector4() }, uThT: { value: 0 }, uGr: { value: new THREE.Vector4() }, uTs: { value: null }, uSdf: { value: null } }); m.round = true; }
+  m.onBeforeCompile = sh => { inject(sh, u, round ? ROUND_FACE + PAINT : EDGE + PAINT, round ? ROUND : HEAT + MARKS);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 cN;').replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\ncN=objectNormal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(front(cL)>uFill) discard;')
+      .replace('bool onCut=t>0.&&t<1.;', 'bool onCut=t>0.&&t<1.; if(onCut){ vec3 l=cC+(cL-cC)*t; if(front(l)>uFill||wall(l)<-.01||(wall(l)>1.01&&rib(l)>1.02)) onCut=false; } if(!onCut&&uFill<1.) gl_FragColor=vec4(1.,.52,.12,1.);')
+      .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\nclearcoatNormal=normal;');
+    if (round) { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', ROUND_COLOR).replace('#include <roughnessmap_fragment>', ROUND_ROUGH).replace('#include <normal_fragment_maps>', ROUND_NORMAL); return; }
+    sh.fragmentShader = sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 l0=vec3(cL.x,uSgn*cL.yz); vec2 q0=l0.yz; bool sTop=cN.x>.9&&l0.x>uD-.0006, sBot=cN.x<-.9&&l0.x>uD-uT-.0016, sRim=abs(cN.x)<.5&&l0.x<uD-.001;
         float wh=clamp(white(l0),0.,1.), scuff=0.; if(sRim&&wall(vec3(uD*.5,cL.yz))<.5){ float c=abs(cN.z)>.6?q0.x:q0.y; scuff=smoothstep(.80,1.,rnd(vec2(floor(c*1300.),3.)))*smoothstep(uD*.95,uD*.35,l0.x+uD*.25*rnd(vec2(floor(c*1300.),7.)))*clamp(1.6-fwidth(c)*900.,0.,1.); }
@@ -160,14 +177,17 @@ export function plastic(cut, lvl = 6) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if(sTop||sBot){ const float e=2.6e-4; vec2 ex=vec2(e,0.), ey=vec2(0.,e); vec2 gr=sTop?vec2(hTop(q0+ex)-hTop(q0-ex),hTop(q0+ey)-hTop(q0-ey)):vec2(hBot(q0+ex)-hBot(q0-ex),hBot(q0+ey)-hBot(q0-ey)); gr*=uSgn*2.1/(2.*e);
           normal=normalize(normal-normalMatrix*vec3(0.,gr)/length(normalMatrix*vec3(1.,0.,0.))); }
-        else if(wh>.6){ vec2 k=floor(cL.yz*2400.+cL.x*1700.); normal=normalize(normal+.5*(vec3(rnd(k),rnd(k+3.),rnd(k+7.))-.5)); }`)
-      .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\nclearcoatNormal=normal;')
-      .replace('bool onCut=t>0.&&t<1.;', 'bool onCut=t>0.&&t<1.; if(onCut){ vec3 l=cC+(cL-cC)*t; if(front(l)>uFill||wall(l)<-.01||(wall(l)>1.01&&rib(l)>1.02)) onCut=false; } if(!onCut&&uFill<1.) gl_FragColor=vec4(1.,.52,.12,1.);'); };
-  m.customProgramCacheKey = () => 'plastic'; return m;
+        else if(wh>.6){ vec2 k=floor(cL.yz*2400.+cL.x*1700.); normal=normalize(normal+.5*(vec3(rnd(k),rnd(k+3.),rnd(k+7.))-.5)); }`); };
+  m.customProgramCacheKey = () => round ? 'plasticR' : 'plastic'; return m;
 }
 /* tell the plastic which part it is on. r: solver result; S: linear shrinkage; torn: off the gate */
 export function dress(m, p, code, cav = 1, r = null, S = r ? r.S_l : 0, torn = 0) {
-  const u = m.u; u.uD.value = p.D; u.uT.value = p.T; u.uDisc.value = p.disc ? 1 : 0; u.uSz.value.set(p.H / 2, p.W / 2, p.r, 0); const h = Math.min(p.D * .4, p.D - p.T - .002); u.uRib.value.set(h > .002 ? h : -1, p.T * .3, (p.H / 2 - p.T * 1.02) / 2, p.W / 4);
+  const u = m.u; u.uD.value = p.D; u.uT.value = p.T;
+  if (p.round) {
+    const d = depthMap(p), t = p.thread, g = p.teeth; u.uSz.value.set(p.Rm, p.Rb, p.gx, { cup: 0, cap: 1, gear: 2 }[p.shape]); u.uRv.value.copy(d.v); u.uSdf.value = d.t; u.uTh.value.set(t ? t.x0 : 0, t ? t.pitch : 0, t ? t.h : 0, t ? t.r : 0); u.uThT.value = t ? t.turns : 0; u.uGr.value.set(g ? g[0] : 0, g ? g[1] : 0, g ? g[2] : 0, g ? g[3] : 0); u.uSgn.value = 1;
+    pinsR(p).forEach((q, i) => u.uPn.value[i].set(...q)); u.uTa.value = engraving(p, code, cav, 'out'); u.uTb.value = engraving(p, code, cav, 'in'); u.uTs.value = engraving(p, code, 0, 'side'); u.uMk.value.set(p.T * Math.min(.13, .012 + S * 5), skinShare(r), 0, torn); return;
+  }
+  u.uDisc.value = p.disc ? 1 : 0; u.uSz.value.set(p.H / 2, p.W / 2, p.r, 0); const h = Math.min(p.D * .4, p.D - p.T - .002); u.uRib.value.set(h > .002 && p.ribs ? h : -1, p.T * .3, (p.H / 2 - p.T * 1.02) / 2, p.W / 4);
   u.uHole.value.set(p.hole.y, 0, p.hole.r, 0); pinSpots(p).forEach((q, i) => u.uPn.value[i].set(...q)); u.uTa.value = picture(p, code, cav, false); u.uTb.value = picture(p, code, cav, true);
   u.uMk.value.set(p.T * Math.min(.13, .012 + S * 5), skinShare(r), 0, torn);
 }
@@ -176,19 +196,30 @@ export const skinShare = r => r ? Math.min(1, 2 * r.s_f / r.geo.h) : .3;
 
 /* the marks a visitor can ask for: name, what it is, where it is on the part and how to hold the part to see it */
 export function traces(p, r, f) {
+  const all = p.round ? roundTraces(p, r, f, skinShare(r)) : flatTraces(p, r, f); if (!(f.fill < 1)) return all;
+  /* a short shot only carries the marks that the melt reached: the same front as in the shader */
+  const e = frontAt(p, f.fill), at = ([x, y, z]) => p.round ? (p.teeth ? Math.hypot(y, z) / p.Rm : (Math.min(Math.hypot(y, z), p.Rb) + Math.max(p.gx - x, 0)) / (p.Rb + p.gx)) : p.disc ? Math.hypot(y, z) / p.r : ((y + p.H / 2) / p.H + .09 * (2 * z / p.W) ** 2) / 1.09;
+  return all.filter(t => t.id === 'gate' || at(t.at) < e);
+}
+/* how far along its path the melt front is when a share f of the volume is in */
+export function frontAt(p, f) {
+  if (!p.round || p.shape === 'gear') return p.disc ? Math.sqrt(f) : f;
+  const b = p.Rb / (p.Rb + 2 * p.gx), l = f < b ? p.Rb * Math.sqrt(f / b) : p.Rb + p.gx * (f - b) / (1 - b); return l / (p.Rb + p.gx);
+}
+function flatTraces(p, r, f) {
   const { D, T, H, W } = p, pin = pinSpots(p), v = ventSpots(p), pc = x => Math.round(x * 100) + ' %', L = [];
   const add = (id, name, what, at, n, aim) => L.push({ id, name, what, at, n, aim });
   if (p.disc) add('gate', 'Gate mark', 'The melt came in here, through a pin-sized gate in the centre. The runner tore off when the mould opened and left this small rough stub in a crater.', [D + .001, 0, 0], [1, 0, 0], [.75, .4, .34]);
   else add('gate', 'Gate mark', 'The melt came in along this edge, through a thin film gate. The runner was broken off here, so the strip is rough and pale where the plastic tore.', [T * .3, -H / 2, 0], [0, -1, 0], [-1.85, .30, .42]);
-  add('pin', 'Ejector pin marks', 'Four round marks where the ejector pins pushed the lid off the core. They are always on the inside. This is the surest sign of injection moulding.', [D - T, ...pin[0]], [-1, 0, 0], [.42, Math.PI + .1, .46]);
+  add('pin', 'Ejector pin marks', `Four round marks where the ejector pins pushed the ${p.noun} off the core. They are always on the inside. This is the surest sign of injection moulding.`, [D - T, ...pin[0]], [-1, 0, 0], [.42, Math.PI + .1, .46]);
   add('part', 'Parting line', 'The fine raised line right round the rim, where the two halves of the mould met.', [.0006, p.disc ? 0 : H * .12, W / 2], [0, 0, 1], [.35, 2.15, .34]);
   add('flow', 'Flow lines', `Faint ripples in the gloss that follow the melt front away from the gate. They show more when the skin freezes early: here ${pc(skinShare(r))} of the wall was frozen when the mould was full.`, [D, -H * (p.disc ? .3 : .33), W * (p.disc ? .12 : .1)], [1, 0, 0], [.75, .35, .55]);
-  add('sink', 'Sink marks', `Shallow dips on the show side, exactly behind the ribs. The thicker plastic there shrinks more. They follow the shrinkage, ${(f.S * 100).toFixed(2)} % here: more holding pressure makes them fade.`, [D, p.disc ? -W / 4 : -(H / 2 - T) / 2, -W * .12], [1, 0, 0], [.95, -.5, .62]);
-  add('weld', 'Weld line', 'The melt split to go round the hole and met again behind it. The two cold fronts did not mix fully, so a fine line is left. It is a weak spot.', [D, Math.min(H / 2 - T, p.hole.y + p.hole.r + .011), 0], [1, 0, 0], [.55, .45, .36]);
+  if (p.ribs) add('sink', 'Sink marks', `Shallow dips on the show side, exactly behind the ribs. The thicker plastic there shrinks more. They follow the shrinkage, ${(f.S * 100).toFixed(2)} % here: more holding pressure makes them fade.`, [D, p.disc ? -W / 4 : -(H / 2 - T) / 2, -W * .12], [1, 0, 0], [.95, -.5, .62]);
+  add('weld', 'Weld line', `The melt split to go round the ${p.ribs ? 'hole' : 'camera opening'} and met again behind it. The two cold fronts did not mix fully, so a fine line is left. It is a weak spot.`, [D, Math.min(H / 2 - T, p.hole.y + p.hole.r + .011), 0], [1, 0, 0], [.55, .45, .36]);
   add('vent', 'Vent marks', 'Small thin tongues at the end of the flow path, where the air escaped and a little plastic crept into the vents.', [.0007, v[p.disc ? 0 : 2][0] + .001, v[p.disc ? 0 : 2][1]], [0, 1, 0], [2.05, .12, .34]);
-  add('drag', 'Drag marks', 'Fine scratches on the outside of the rim, made as the lid slid out of the steel.', [D * .45, -H * (p.disc ? .1 : .2), W / 2], [0, 0, 1], [.2, 1.4, .46]);
+  add('drag', 'Drag marks', `Fine scratches on the outside of the rim, made as the ${p.noun} slid out of the steel.`, [D * .45, -H * (p.disc ? .1 : .2), W / 2], [0, 0, 1], [.2, 1.4, .46]);
   add('date', 'Date clock', 'An insert in the mould stamps the date: the arrow points to month 12, between the 2 and the 6 for 2026.', [D - T, -.12 * H, 0], [-1, 0, 0], [.45, Math.PI + .2, .36]);
-  add('cav', 'Cavity number', `Each cavity stamps its own number, so a bad part can be traced to it. This lid is from cavity ${f.cav}. The triangle shows the plastic.`, [D - T, .12 * H, 0], [-1, 0, 0], [.45, Math.PI + .2, .36]);
+  add('cav', 'Cavity number', `Each cavity stamps its own number, so a bad part can be traced to it. This ${p.noun} is from cavity ${f.cav}. The triangle shows the plastic.`, [D - T, .12 * H, 0], [-1, 0, 0], [.45, Math.PI + .2, .36]);
   if (f.flashed) add('flash', 'Flash', 'Thin plastic squeezed out between the mould halves, because the clamp could not hold them shut.', [.0008, H * .28, -W / 2], [0, 0, -1], [.35, -2.3, .42]);
   return L;
 }
