@@ -106,7 +106,7 @@ export class Touch {
   at(uv) { const x = uv.x * 880, y = (1 - uv.y) * 1046; return this.zones.find(z => x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) || null; }
   press(z) { this.flash = z.id; setTimeout(() => { this.flash = null; }, 160); z.act(); }
   draw(thumbs) {
-    const { cv, A } = this, g = this.g = cv.getContext('2d'), s = A.state(); this.zones = []; g.textBaseline = 'middle';
+    const { cv, A } = this, g = this.g = cv.getContext('2d', { willReadFrequently: true }), s = A.state(); this.zones = []; g.textBaseline = 'middle';
     g.fillStyle = '#0c1420'; g.fillRect(0, 0, 880, 1046); g.fillStyle = s.guard || s.estop ? '#a3231c' : '#16273b'; g.fillRect(0, 0, 880, 92);
     this.t(34, 47, s.estop ? 'EMERGENCY STOP' : s.guard ? 'GUARD OPEN' : s.swap ? 'MOULD CHANGE' : s.stage === 'IDLE' ? 'READY TO START' : s.mode === 'man' ? 'BY HAND' : s.run ? 'AUTOMATIC' : 'STOPPED', 38, '#fff', 700); this.t(846, 47, 'parts ' + s.made, 32, '#c9d6e6', 600, 'right');
     this[this.page](s, thumbs);

@@ -214,7 +214,7 @@ function hint(r) {
 
 /* the machine's own touchscreen, and what the buttons do */
 let scrT = -1, tp = null, CT = null, estop = false, beltAt = 1; const live = {};
-function screen(r, Tn, now) { live.Tn = Tn; if (now - scrT < .1) return; scrT = now; if (tp) tp.draw(thumbs); }
+function screen(r, Tn, now) { live.Tn = Tn; const far = Math.hypot(camera.position.x, camera.position.z - .9) > 2.6; if (now - scrT < (far ? .5 : .12)) return; scrT = now; if (tp && ME.screen.mesh.visible) tp.draw(thumbs); }
 const NAMES = ['red', 'blue', 'green', 'yellow', 'natural', 'black'];
 const A = {
   start() { if (estop) return toast('Release the emergency stop first.'); if (sim.mode === 'man') return toast('The switch is on HAND. Use the screen, or turn the switch to AUTO.'); if (!sim.run) start(); else toast('It is already running.'); },
