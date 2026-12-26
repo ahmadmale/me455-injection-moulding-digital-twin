@@ -193,7 +193,7 @@ export function narration(res, t) {
   switch (st.name) {
     case 'FILLING':
       return [`The screw strokes forward and pushes melt through the nozzle into the cavity.`,
-        `Pressure climbs as the flow path gets longer - it peaks at <b>${(res.p_gate/1e6).toFixed(1)} MPa</b> the instant the cavity is full, The clamp needs <b>${res.F_clamp_t.toFixed(1)} t</b> to keep all cavities shut, most often because of the holding pressure that follows.`];
+        `Pressure climbs as the flow path gets longer - it peaks at <b>${(res.p_gate/1e6).toFixed(1)} MPa</b> the instant the cavity is full. The clamp needs <b>${res.F_clamp_t.toFixed(1)} t</b> to keep all cavities shut, most often because of the holding pressure that follows.`];
     case 'PACKING':
       return [`The cavity is full; now extra melt is fed in under holding pressure.`,
         `This is what pays for the volume the plastic loses as it cools. Raise the holding pressure and predicted shrinkage falls - right now <b>${(res.S_l*100).toFixed(2)}%</b> linear.`];
