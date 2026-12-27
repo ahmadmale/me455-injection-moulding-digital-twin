@@ -132,14 +132,16 @@ export class Touch {
     const r = s.r, thumb = s.thumb; this.t(34, 138, s.swap ? 'NEW MOULD' : s.stage, 56, COLS[s.stage] || '#fff', 800); if (thumb) this.g.drawImage(thumb, 706, 104, 146, 106); this.lines(s.say, 34, 194, 650, 25, '#c9d6e6');
     [['Part', s.Tn.toFixed(0) + ' °C'], ['Filling', (r.p_gate / 1e6).toFixed(1) + ' MPa'], ['Clamp', r.F_clamp_t.toFixed(1) + ' t'], ['Shrinkage', (r.S_l * 100).toFixed(2) + ' %'], ['Cooling', r.t_cool.toFixed(2) + ' s'], ['Cycle', r.t_cycle.toFixed(2) + ' s'], ['Output', r.shotsPerHour.toFixed(0) + ' /h'], ['Shot', (r.V_shot * 1e6).toFixed(1) + ' cm³']].forEach(([a, b], i) => { const x = 14 + i % 4 * 214, y = 262 + (i >> 2) * 104; this.g.fillStyle = '#101d2d'; this.g.beginPath(); this.g.roundRect(x, y, 206, 94, 12); this.g.fill(); this.t(x + 16, y + 28, a, 23, '#8ea4bf', 500); this.t(x + 16, y + 65, b, 33, '#f2f6fb', 700); });
     if (s.mode === 'man') [['lvMould', 'MOULD', 'OPEN', 'CLOSE'], ['lvScrew', 'SCREW', 'BACK', 'FORWARD'], ['lvPin', 'PINS', 'IN', 'OUT']].forEach(([id, n, a, b], i) => { const y = 484 + i * 150; this.t(34, y + 62, n, 36, '#f2f6fb', 700); this.b(id + 0, 250, y, 298, 126, a, () => this.A.hand(id, 0), { on: s.hand[i] === 0, name: `${n}: ${a}`.toLowerCase() }); this.b(id + 1, 564, y, 298, 126, b, () => this.A.hand(id, 100), { on: s.hand[i] === 100, name: `${n}: ${b}`.toLowerCase() }); });
-    else this.pressure(14, 476, 852, 460, s);
+    else { this.pressure(14, 476, 852, 380, s); this.trial(14, 852); }
   }
+  /* trial shots before production: one setting changed, both runs compared (see thickness.js) */
+  trial(x, w) { this.b('trial', x, 868, w, 68, 'MOULD TRIAL', this.A.trial, { px: 32, col: this.over === 'trial' ? '#2b8fd0' : '#1b74b3', name: 'Start a mould trial' }); }
   product(s, thumbs) {
     this.t(34, 132, 'What should the machine make?', 34, '#f2f6fb', 700); KEYS.forEach((k, i) => { const x = 14 + i % 2 * 430, y = 172 + (i >> 1) * 254, on = s.prod === k; this.b('p' + k, x, y, 420, 240, '', () => this.A.change(k), { on, name: 'Make: ' + PRODUCTS[k].name.toLowerCase() }); this.g.fillStyle = '#253040'; this.g.beginPath(); this.g.roundRect(x + 10, y + 10, 400, 168, 8); this.g.fill(); if (thumbs[k]) this.g.drawImage(thumbs[k], x + 95, y + 12, 226, 164); this.t(x + 210, y + 209, PRODUCTS[k].name, 32, on ? '#1c1500' : '#f2f6fb', 700, 'center'); });
   }
   set(s) {
     SETTINGS.forEach(([id, n, d], i) => { const y = 108 + i * 84; this.t(34, y + 38, n, 30, '#c9d6e6', 600); this.t(588, y + 38, this.A.value(id), 34, '#f2f6fb', 700, 'right'); this.b(id + '-', 616, y, 118, 74, '−', () => this.A.set(id, -d), { px: 46, name: n + ' down' }); this.b(id + '+', 744, y, 118, 74, '+', () => this.A.set(id, d), { px: 46, name: n + ' up' }); });
-    this.t(34, 822, 'Colour', 30, '#c9d6e6', 600); s.colors.forEach((c, i) => this.b('c' + i, 186 + i * 114, 786, 100, 70, '', c.act, { col: c.hex, name: 'Colour: ' + c.name })); this.b('all', 14, 868, 848, 68, 'ALL SETTINGS', this.A.settings, { px: 29 });
+    this.t(34, 822, 'Colour', 30, '#c9d6e6', 600); s.colors.forEach((c, i) => this.b('c' + i, 186 + i * 114, 786, 100, 70, '', c.act, { col: c.hex, name: 'Colour: ' + c.name })); this.b('all', 14, 868, 330, 68, 'ALL SETTINGS', this.A.settings, { px: 29 }); this.trial(358, 504);
   }
   charts(s) {
     const r = s.r, T = r.t_set || 1, P = [], Z = [], h = r.geo.h * 500; for (let i = 0; i <= 60; i++) { P.push([T * i / 60, r.meanTempAt(T * i / 60)]); const z = -h + 2 * h * i / 60; Z.push([z, r.residual.sigma(z / 1000) / 1e6]); }

@@ -1,4 +1,4 @@
-/* thickness.js - the thickness test: how thick, how many, and how long it takes.
+/* thickness.js - the mould trial: how thick, how many, and how long it takes.
 
    Choose the thickness of the part and the number of parts, press Start, and the machine makes
    the order in real time: one second on the timer is one second on your watch. The timer is the

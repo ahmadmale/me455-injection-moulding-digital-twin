@@ -332,7 +332,8 @@ thumb looks.
   the machine runs again. The service post in front has START, STOP, CUT OPEN, X-RAY and WATCH A PART,
   the inspection stand has CHECK THE LAST PART and the machine manual, and the conveyor has its own speed
   switch. The signal tower shows green when running, amber when it waits and red for guard or emergency stop.
-- **Thickness test** (T, or the button at the bottom left). Two inputs, thickness and number of parts, a
+- **Mould trial** (MOULD TRIAL on the machine's touchscreen, the button at the bottom left, or T). Trial
+  shots before production, with one setting changed. Two inputs, thickness and number of parts, a
   real-time timer, and the results in large numbers. Press *1.5 mm*, then *Start*: the machine makes the
   order while the timer counts real seconds. Press *3.0 mm* and *Start* again. The table then compares both
   orders and gives the reason for each change. Expected with the default lid: 32.2 and 7.5 MPa filling
