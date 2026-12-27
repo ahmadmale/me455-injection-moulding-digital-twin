@@ -338,7 +338,8 @@ thumb looks.
   order while the timer counts real seconds. Press *3.0 mm* and *Start* again. The table then compares both
   orders and gives the reason for each change. Expected with the default lid: 32.2 and 7.5 MPa filling
   pressure, 2.52 and 10.07 s cooling, 6.72 and 13.07 s cycle, 1071 and 551 parts per hour, 51.4 t clamp
-  force in both. Ten parts take 33.60 and 65.35 s, because each shot makes two.
+  force in both. Ten parts take 33.60 and 65.35 s, because each shot fills both cavities and makes two parts
+  at once. The smallest order is therefore one shot; other numbers are rounded up to whole shots.
 - **Run it.** Press START on the machine's own control panel. Its screen plots the calculated
   cavity pressure. The toggle folds, the screw strokes, the parts fill, cool, drop onto the
   conveyor and collect in the crate, all on the solver's times.

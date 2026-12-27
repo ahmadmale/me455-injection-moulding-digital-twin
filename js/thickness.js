@@ -12,8 +12,9 @@ const near = (a, b) => Math.abs(a / b - 1) < .005;
 const STAGES = [['Close', 't_close', '#8a96a6'], ['Fill', 't_fill', '#ffb020'], ['Pack', 't_pack', '#ff9a70'], ['Cool', 't_rest', '#66d3ff'], ['Eject', 't_eject', '#7fe59a']];
 const MAX = 1000;
 
-/* an order: the solved case, the parts wanted, and the shots that takes */
-const order = (r, n) => ({ r, n, shots: Math.ceil(n / r.n_cav), h: r.geo.h });
+/* an order: the solved case, the shots, and the parts they make. Every shot fills all cavities at once,
+   so the smallest order is one shot and any other number is rounded up to whole shots. */
+const whole = (n, k) => Math.ceil(n / k) * k, order = (r, n) => ({ r, n: whole(n, r.n_cav), shots: Math.ceil(n / r.n_cav), h: r.geo.h });
 const total = o => o.shots * o.r.t_cycle, same = (a, b) => near(a.h, b.h) && a.n === b.n;
 
 /* the table: name, unit, decimals, value when finished, value t seconds into the first shot, words for more and less */
@@ -49,7 +50,7 @@ export function thicknessTest(h) {
 
   function choose(v) { if (live) return; h.setting(clamp(Math.round(v * 10) / 10, 1, 4)); update(true); }
   function amount(n) { if (live) return; want = Number.isFinite(n) ? clamp(Math.round(n), 1, MAX) : 0; update(true); }
-  const step = d => { const o = plan(), k = o.r.n_cav; amount(Math.max(1, d > 0 ? (Math.floor(o.n / k) + 1) * k : (Math.ceil(o.n / k) - 1) * k)); };
+  const step = d => { const o = plan(), k = o.r.n_cav; amount(Math.max(k, o.n + d * k)); };
   function go() {
     if (live) return stop();
     const o = plan(); if (!h.begin(o.shots)) return;
@@ -69,12 +70,12 @@ export function thicknessTest(h) {
     const cell = ([o, k], [, , d, end, at]) => { const v = k === 'live' && !at ? time : k === 'live' && first ? at(o.r, t) : end(o.r, o); return v === null ? '…' : v.toFixed(d); };
     let s = 0; const seg = STAGES.map(([n, k, col]) => { const x = { n, from: s, d: r0[k], col, share: r0[k] / r0.t_cycle }; s += r0[k]; return x; }), cur = live ? seg.find(x => t < x.from + x.d) || seg[4] : null;
     return {
-      live: !!live, h: now.h, mm: mm(now.h), n: now.n, bad: h.warn(r0), both, seg, mark: live ? t / r0.t_cycle : fresh ? 0 : 1, facts: 'Kept the same: ' + h.facts(),
+      live: !!live, picks: [whole(10, r0.n_cav), whole(50, r0.n_cav)], h: now.h, mm: mm(now.h), n: now.n, bad: h.warn(r0), both, seg, mark: live ? t / r0.t_cycle : fresh ? 0 : 1, facts: 'Kept the same: ' + h.facts(),
       time: time.toFixed(time < 100 ? 2 : 1), made: live ? Math.min(now.n, (done + (c.out ? 1 : 0)) * r0.n_cav) : fresh ? 0 : now.n, of: 'of ' + many(now.n), color: cur ? cur.col : '',
-      stage: cur ? { Close: 'Mould closing', Fill: 'Filling', Pack: 'Packing', Cool: r0.limit === 'screw' && t - r0.t_close - r0.t_fill > r0.t_cool ? 'Screw reloading' : 'Cooling', Eject: 'Ejection' }[cur.n] + (c.run ? '' : ', paused') : fresh ? 'Ready' : time >= 60 ? `Finished: ${Math.floor(time / 60)} min ${Math.round(time % 60)} s` : 'Order finished',
+      stage: cur ? { Close: 'Mould closing', Fill: 'Filling', Pack: 'Packing', Cool: r0.limit === 'screw' && t - r0.t_close - r0.t_fill > r0.t_cool ? 'Screw reloading' : 'Cooling', Eject: 'Ejection' }[cur.n] + (c.run ? now.shots > 1 ? `, shot ${done + 1}/${now.shots}` : '' : ', paused') : fresh ? `${now.shots} ${now.shots === 1 ? 'shot' : 'shots'} × ${many(r0.n_cav)}` : time >= 60 ? `Finished: ${Math.floor(time / 60)} min ${Math.round(time % 60)} s` : 'Order finished',
       cols: cols.map(([o, k]) => ({ mm: mm(o.h), parts: many(o.n), k, by: k === 'live' && first ? '…' : says(o.r) })),
       rows: ROWS.map(R => { const [n, u, , end, , more, less] = R, q = both ? end(b.r, b) / end(a.r, a) : 1; return { n, u, v: cols.map(c => cell(c, R)), ch: !both ? '' : near(q, 1) ? 'same' : `${(q > 1 ? q : 1 / q).toFixed(1)}× ${q > 1 ? more : less}` }; }),
-      why: both ? why(a, b) : live ? [] : fresh ? [`Pale numbers are the forecast. The order needs ${now.shots} ${now.shots === 1 ? 'shot' : 'shots'} of ${many(r0.n_cav)}. Press Start.`] : ['Now change the thickness or the number of parts and press Start again.']
+      why: both ? why(a, b) : live ? [] : fresh ? [`Pale numbers are the forecast. ${r0.n_cav > 1 ? `The mould has ${r0.n_cav} cavities, so each shot makes ${r0.n_cav} parts at once.` : 'The mould has 1 cavity, so each shot makes 1 part.'}`] : ['Now change the thickness or the number of parts and press Start again.']
     };
   }
   /* once a frame, whether anyone is looking or not: the order goes on while you walk about */
@@ -97,7 +98,7 @@ export function thicknessTest(h) {
     $('tBar').innerHTML = v.seg.map(x => `<span style="flex:${x.d.toFixed(3)};background:${x.col}">${x.share > .13 ? x.n : ''}</span>`).join('') + `<i style="left:${(v.mark * 100).toFixed(2)}%"></i>`;
     put('tVal', v.mm); $('tRange').value = v.h * 1000; if (document.activeElement !== $('tNum')) $('tNum').value = v.n;
     for (const id of ['tRange', 'tMinus', 'tPlus', 'tThin', 'tThick', 'tNum', 'tLess', 'tMore', 'tTen', 'tFifty']) $(id).disabled = v.live;
-    $('tThin').classList.toggle('on', near(v.h, .0015)); $('tThick').classList.toggle('on', near(v.h, .003)); $('tTen').classList.toggle('on', v.n === 10); $('tFifty').classList.toggle('on', v.n === 50);
+    $('tThin').classList.toggle('on', near(v.h, .0015)); $('tThick').classList.toggle('on', near(v.h, .003)); put('tTen', String(v.picks[0])); put('tFifty', String(v.picks[1])); $('tTen').classList.toggle('on', v.n === v.picks[0]); $('tFifty').classList.toggle('on', v.n === v.picks[1]);
     put('tGo', v.live ? 'Stop' : 'Start'); $('tGo').classList.toggle('red', v.live); put('tSame', v.facts); $('tInside').classList.toggle('on', h.cut());
   }
 
