@@ -319,6 +319,7 @@ function hover(force) {
   const near = CT ? ray.intersectObjects(CT.pickable, false)[0] : null, zone = near && near.object.userData.part === 'screen' ? tp.at(near.uv) : null; if (tp) tp.over = zone ? zone.id : null; hovZ = zone;
   for (const h of ray.intersectObjects([ME.g, ...TOOLS.hits.filter(x => x.parent.visible), ...free.filter(f => f.no).map(f => f.m)], true)) { const p = h.object.userData.part; if (near && near.distance < h.distance + .03) { o = near.object; break; } if (p === 'screen' || p === 'btn') continue; if (p === 'made' || p === 'rack') { o = h.object; break; } if (ME.cutZ !== null && h.point.z > ME.cutZ + .002 && !ME.whole(h.object)) continue; if (!h.object.visible || !p || p === 'guard' || !INFO[p]) continue; if (ME.isX && h.object.userData.group && h.object.material.transparent) continue; o = h.object; break; }
   if (!o && near) o = near.object; if (atPanel() && o && !['btn', 'screen'].includes(o.userData.part)) o = null; setHover(o); if (o && (o.userData.part === 'screen' || o.userData.part === 'btn')) $('look').textContent = nameOf(o);
+  if (atPanel() && hov === 'screen') $('prompt').classList.remove('on');   /* the buttons on the screen carry their own names */
 }
 function setHover(m) {
   if (m && !locked && mouse && !touch) { $('prompt').style.left = clamp(mouse.x, 110, W - 110) + 'px'; $('prompt').style.top = Math.min(mouse.y + 28, H - 46) + 'px'; }
