@@ -276,7 +276,7 @@ canvas.addEventListener('touchmove', e => { for (const t of e.changedTouches) { 
 const tend = e => { for (const t of e.changedTouches) { if (stick && t.identifier === stick.id) { stick = null; $('stick').classList.remove('on'); $('knob').style.transform = ''; } if (swipe && t.identifier === swipe.id) { if (swipe.d < 9) { mouse = { x: swipe.x, y: swipe.y }; hover(true); act(); } swipe = null; } } };
 canvas.addEventListener('touchend', tend); canvas.addEventListener('touchcancel', tend);
 
-const hit = (x, z) => Math.abs(x) > HALL.x - .75 || z < HALL.z0 + .9 || z > HALL.z1 - .9 || BLOCKERS.some(b => x > b.x0 - .3 && x < b.x1 + .3 && z > b.z0 - .3 && z < b.z1 + .3);
+const hit = (x, z) => Math.abs(x) > HALL.x - .75 || z < HALL.z0 + .9 || z > HALL.z1 - .9 || BLOCKERS.some(b => x > b.x0 - .3 && x < b.x1 + .3 && z > b.z0 - .3 && z < b.z1 + .3) || !!(folk && folk.near(x, z, .5) && !folk.near(me.x, me.z, .5));
 function walk(dt) {
   const on = (...a) => a.some(k => keys.has(k)); let f = (on('w', 'arrowup') ? 1 : 0) - (on('s', 'arrowdown') ? 1 : 0), s = (on('d', 'arrowright') ? 1 : 0) - (on('a', 'arrowleft') ? 1 : 0);
   me.yT += edge * dt; if (stick) { f = -stick.dy; s = stick.dx; }
@@ -570,11 +570,19 @@ function hud(r, Tn, now) {
 
 /* ------------------------------------------------------------ boot */
 let floor = null, last = 0, slow = 0, frames = 0;
+/* the crew, and the two machines behind yours, which run on their own */
+let folk = null, clock = 0;
+function around(dt) {
+  if (!entered) return; clock += dt; if (folk) folk.tick(dt, me);
+  if (folk && folk.g.visible) ME.others.forEach((o, i) => { const t = (clock + i * 6.5) % 15, s = o.st ||= { open: 1, eject: 0, fill: 1, screwX: .22, turn: 0, showPart: false };
+    s.open = t < 2 ? 1 - ease(t / 2) : t < 10.5 ? 0 : t < 12.5 ? ease((t - 10.5) / 2) : 1; s.eject = t < 13 ? 0 : t < 13.6 ? ease((t - 13) / .6) : 1 - ease((t - 13.6) / 1.4); s.showPart = t > 3 && t < 13.5; s.screwX = t < 2 ? .22 : t < 3.2 ? .22 - .17 * (t - 2) / 1.2 : t < 6 ? .05 : Math.min(.22, .05 + .17 * (t - 6) / 3); if (t > 6 && t < 9) s.turn -= dt * 9; pose(o.R, s); });
+}
+function showFolk(on) { if (!folk) return; folk.g.visible = on; $('folkBtn').textContent = on ? 'Hide people' : 'Show people'; }
 function frame(ts, once) {
   const raw = last ? (ts - last) / 1000 : 0, dt = Math.min(.09, raw); last = ts; const now = ts / 1000, r = solve();
-  if (entered && !focus && !panel && !held) walk(dt); const Tn = drive(r, dt); moveCut(dt); place(dt); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
+  if (entered && !focus && !panel && !held) walk(dt); const Tn = drive(r, dt); moveCut(dt); place(dt); around(dt); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
   camera.updateMatrixWorld(); floor.update(renderer, scene, camera); renderer.render(scene, camera);
-  if (!once) { frames++; slow += raw; if (frames === 50) { const a = slow / 50; if (a > .034 && ratio > .7) { ratio = Math.max(.7, ratio * .78); size(); } else if (a > .034 && floor.on) { floor.on = false; floor.u.kR.value = 0; } frames = 0; slow = 0; } requestAnimationFrame(frame); }
+  if (!once) { frames++; slow += raw; if (frames === 50) { const a = slow / 50; if (a > .034 && ratio > .7) { ratio = Math.max(.7, ratio * .78); size(); } else if (a > .034 && floor.on) { floor.on = false; floor.u.kR.value = 0; } else if (a > .045 && folk && folk.g.visible) showFolk(false); frames = 0; slow = 0; } requestAnimationFrame(frame); }
 }
 async function boot() {
   size(); const [T, db] = await Promise.all([loadTextures(f => { $('load').style.width = f * 100 + '%'; }), fetch('data/materials.json').then(x => x.json())]);
@@ -590,7 +598,9 @@ async function boot() {
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 30 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 5; scene.add(sun, sun.target);
   setX(false); sync(); ME.solid(0); camera.position.set(0, 1.7, 3); camera.updateMatrixWorld(); renderer.compile(scene, camera); ME.solid(null);
   const h = new URLSearchParams(location.hash.slice(1)).get('part'); if (h && VIEW[h]) $('go').addEventListener('click', () => setTimeout(() => openCard(h), 60)); $('go').disabled = false; $('go').textContent = 'Walk in'; $('intro').classList.add('ready');
-  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, A, get CT() { return CT; }, get tp() { return tp; }, stepUp, act, get hovZ() { return hovZ; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; } }; frame(16, true); window.ready = 1; }
+  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, A, get CT() { return CT; }, get tp() { return tp; }, stepUp, act, get hovZ() { return hovZ; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; }, get folk() { return folk; } }; frame(16, true); window.ready = 1; }
   else requestAnimationFrame(frame);
+  /* people come in once the hall is ready; without them everything else works the same */
+  import('./people.js').then(m => m.crew(scene, T, ME.others)).then(f => { folk = f; $('folkBtn').hidden = false; $('folkBtn').onclick = () => showFolk(!f.g.visible); if (window.T) window.T.crewReady = 1; }).catch(e => console.warn('people not loaded', e));
 }
 boot().catch(e => { console.error(e); $('go').textContent = 'Could not load'; $('err').textContent = String(e.message || e); });

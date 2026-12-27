@@ -229,7 +229,7 @@ export function buildMachines(T, renderer, scene) {
     pose(R, { open: main ? 1 : (z === -17 ? 1 : 0), eject: 0, fill: 1, screwX: 0, turn: 0, showPart: false });
     R.xrayOnly.forEach(m => { m.visible = false; });
   }
-  const me = all[0]; me.M = M; me.C = C; me.cutZ = null;
+  const me = all[0]; me.others = all.slice(1); me.M = M; me.C = C; me.cutZ = null;
   /* swap every material for its cuttable twin while the machine is open */
   const SK = { barrel: { nat: false, cap: 0xa7aeb6, lvl: 2 }, heater: { nat: false, cap: 0xc99a6c, lvl: 1 }, throat: { nat: false, cap: 0x8d959e }, cover: { cap: 0xdad8cf }, motor: { cap: 0xdad8cf }, hopper: { cap: 0xd3d7db }, hmi: { cap: 0xdad8cf, mode: 'flat' } };
   const twins = new Map(); for (const k of Object.keys(me.X)) capOf.set(me.X[k].material, { nat: true, cap: 0x9aa2ad, ...SK[k] });

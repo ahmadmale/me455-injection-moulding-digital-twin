@@ -282,7 +282,9 @@ js/revolve.js           the round parts (cup, thermos cap, gear) and the steel t
 js/cut.js               cutting solids open and drawing the cut faces
 js/skin.js              projects the painted elevations back onto that geometry
 js/world.js             the hall, floor reflections, props and the line of machines
+js/people.js            the crew: walking, working, giving way (loads after the page is ready)
 assets/world/           painted surfaces for the hall and the machine (see §9)
+assets/people/          six workers and their recorded movements (see §9)
 css/game.css            styling of the factory page
 vendor/three/           Three.js r160 (MIT)
 dashboard.html          the earlier photographic stage + charts page
@@ -346,6 +348,11 @@ thumb looks.
   in place or takes it out so that it can be turned round. **X-ray** (X) fades the covers instead.
 - **Guard.** Open the yellow door and the interlock stops the machine; it will not start again
   until the door is closed.
+
+- **The crew.** Three people walk through the hall, two work at the machines behind yours, which run on
+  their own, and one checks a list. They walk round the machines and stop if you stand in their way.
+  **Hide people** in the menu takes them away; on a slow computer that happens by itself. They are
+  scenery: nothing they do changes the process or any number.
 
 **Marks from the mould.** Each part carries the marks this mould would leave: gate mark, ejector pin
 marks (on the cup a stripper ring and air valve ring instead), parting line, flow lines, sink marks, weld line behind a hole, vent marks, drag marks,
@@ -431,7 +438,8 @@ The surfaces in `assets/world/`, the four machine plates in
 `assets/stage-*.jpg` and the hall backdrop in `assets/hall.jpg` are
 **AI-generated illustrations** (Google Gemini). They are scenery. No dimension, temperature,
 pressure or time is measured from them, and nothing in the model depends on them: no
-number the page reports comes from them. The machine is a generic toggle-clamp machine, not a
+number the page reports comes from them. The workers are avatars from Microsoft Rocketbox (MIT licence,
+`assets/people/LICENSE.md`), with its motion-captured movements; Gemini repainted their clothes. The machine is a generic toggle-clamp machine, not a
 model of a real product.
 
 What *is* real is everything the page calculates. Each quantity is marked **calculated** in the
