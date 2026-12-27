@@ -97,7 +97,7 @@ export function buildControls(ME, scene, blob, A) {
 }
 
 /* ------------------------------------------------------------ the touchscreen */
-const TABS = [['run', 'RUN'], ['product', 'PRODUCT'], ['set', 'SET'], ['charts', 'CHARTS'], ['model', 'MODEL']];
+const TABS = [['run', 'RUN'], ['product', 'PRODUCT'], ['set', 'SET'], ['charts', 'CHARTS'], ['model', 'MODEL'], ['trial', 'MOULD TRIAL']];
 const COLS = { IDLE: '#8fa3bd', CLOSING: '#8fd0ff', FILLING: '#ffb020', PACKING: '#ff8b5e', COOLING: '#4fd2ff', EJECTION: '#6be08a', 'BY HAND': '#c6b4ff' };
 export const SETTINGS = [['Tm', 'Melt temperature', 5], ['Tw', 'Mould temperature', 5], ['h', 'Wall thickness', .1], ['tf', 'Filling time', .1], ['ph', 'Holding pressure', 5], ['tp', 'Holding time', .5], ['ncav', 'Cavities', 1], ['pl', 'Screw recovery', 5]];
 
@@ -110,7 +110,7 @@ export class Touch {
     g.fillStyle = '#0c1420'; g.fillRect(0, 0, 880, 1046); g.fillStyle = s.guard || s.estop ? '#a3231c' : '#16273b'; g.fillRect(0, 0, 880, 92);
     this.t(34, 47, s.estop ? 'EMERGENCY STOP' : s.guard ? 'GUARD OPEN' : s.swap ? 'MOULD CHANGE' : s.stage === 'IDLE' ? 'READY TO START' : s.mode === 'man' ? 'BY HAND' : s.run ? 'AUTOMATIC' : 'STOPPED', 38, '#fff', 700); this.t(846, 47, 'parts ' + s.made, 32, '#c9d6e6', 600, 'right');
     this[this.page](s, thumbs);
-    TABS.forEach(([k, n], i) => this.b('tab' + k, 14 + i * 171, 950, 163, 82, n, () => { this.page = k; }, { on: this.page === k, px: 27 })); this.tex.needsUpdate = true;
+    TABS.forEach(([k, n], i) => { const on = this.page === k; this.b('tab' + k, 14 + i * 143, 950, 137, 82, k === 'trial' ? '' : n, () => { this.page = k; }, { on, px: 24, name: n, col: k === 'trial' && !on ? (this.over === 'tabtrial' ? '#2b8fd0' : '#1b74b3') : 0 }); if (k === 'trial') ['MOULD', 'TRIAL'].forEach((w, j) => this.t(14 + i * 143 + 68, 976 + j * 30, w, 25, on ? '#1c1500' : '#fff', 700, 'center')); }); this.tex.needsUpdate = true;
   }
   t(x, y, str, px, col = '#f2f6fb', w = 600, al = 'left') { const g = this.g; g.fillStyle = col; g.font = `${w} ${px}px ${F}`; g.textAlign = al; g.fillText(str, x, y); g.textAlign = 'left'; }
   b(id, x, y, w, h, label, act, o = {}) {
@@ -132,16 +132,29 @@ export class Touch {
     const r = s.r, thumb = s.thumb; this.t(34, 138, s.swap ? 'NEW MOULD' : s.stage, 56, COLS[s.stage] || '#fff', 800); if (thumb) this.g.drawImage(thumb, 706, 104, 146, 106); this.lines(s.say, 34, 194, 650, 25, '#c9d6e6');
     [['Part', s.Tn.toFixed(0) + ' °C'], ['Filling', (r.p_gate / 1e6).toFixed(1) + ' MPa'], ['Clamp', r.F_clamp_t.toFixed(1) + ' t'], ['Shrinkage', (r.S_l * 100).toFixed(2) + ' %'], ['Cooling', r.t_cool.toFixed(2) + ' s'], ['Cycle', r.t_cycle.toFixed(2) + ' s'], ['Output', r.shotsPerHour.toFixed(0) + ' /h'], ['Shot', (r.V_shot * 1e6).toFixed(1) + ' cm³']].forEach(([a, b], i) => { const x = 14 + i % 4 * 214, y = 262 + (i >> 2) * 104; this.g.fillStyle = '#101d2d'; this.g.beginPath(); this.g.roundRect(x, y, 206, 94, 12); this.g.fill(); this.t(x + 16, y + 28, a, 23, '#8ea4bf', 500); this.t(x + 16, y + 65, b, 33, '#f2f6fb', 700); });
     if (s.mode === 'man') [['lvMould', 'MOULD', 'OPEN', 'CLOSE'], ['lvScrew', 'SCREW', 'BACK', 'FORWARD'], ['lvPin', 'PINS', 'IN', 'OUT']].forEach(([id, n, a, b], i) => { const y = 484 + i * 150; this.t(34, y + 62, n, 36, '#f2f6fb', 700); this.b(id + 0, 250, y, 298, 126, a, () => this.A.hand(id, 0), { on: s.hand[i] === 0, name: `${n}: ${a}`.toLowerCase() }); this.b(id + 1, 564, y, 298, 126, b, () => this.A.hand(id, 100), { on: s.hand[i] === 100, name: `${n}: ${b}`.toLowerCase() }); });
-    else { this.pressure(14, 476, 852, 380, s); this.trial(14, 852); }
+    else this.pressure(14, 476, 852, 460, s);
   }
-  /* trial shots before production: one setting changed, both runs compared (see thickness.js) */
-  trial(x, w) { this.b('trial', x, 868, w, 68, 'MOULD TRIAL', this.A.trial, { px: 32, col: this.over === 'trial' ? '#2b8fd0' : '#1b74b3', name: 'Start a mould trial' }); }
+  /* trial shots before production: choose the thickness, start, and watch the results come in (see thickness.js) */
+  trial(s) {
+    const v = s.trial, T = this.A.trial, g = this.g, off = v.live, AM = '#ffce5a', K = { done: '#f2f6fb', live: AM, next: '#73869d' }, plain = x => x.replace(/<[^>]+>/g, '');
+    const row = (y, name, val, id, less, more, picks) => { this.t(34, y + 36, name, 30, '#c9d6e6', 600); this.t(424, y + 36, val, 42, AM, 800, 'right'); g.globalAlpha = off ? .4 : 1;
+      this.b(id + '-', 446, y, 78, 72, '−', less, { px: 46, name: name + ' down' }); this.b(id + '+', 532, y, 78, 72, '+', more, { px: 46, name: name + ' up' }); picks.forEach(([l, on, act], i) => this.b(id + i, 626 + i * 120, y, 112, 72, l, act, { on, px: 28 })); g.globalAlpha = 1; };
+    row(104, 'Part thickness', v.mm, 'th', () => T.thicker(-.1), () => T.thicker(.1), [['1.5 mm', v.mm === '1.5 mm', () => T.choose(1.5)], ['3.0 mm', v.mm === '3.0 mm', () => T.choose(3)]]);
+    row(186, 'Parts to make', String(v.n), 'tn', () => T.step(-1), () => T.step(1), [['10', v.n === 10, () => T.amount(10)], ['50', v.n === 50, () => T.amount(50)]]);
+    this.b('tgo', 14, 272, 232, 100, v.live ? 'STOP' : 'START', T.go, { px: 44, col: v.live ? (this.over === 'tgo' ? '#cf4036' : '#b3342b') : this.over === 'tgo' ? '#27b45c' : '#1f9d4d', name: v.live ? 'Stop the trial' : 'Start the trial' });
+    this.t(270, 310, v.time, 74, '#fff', 800); const w = g.measureText(v.time).width; this.t(282 + w, 322, 's', 36, '#c9d6e6', 600); this.t(270, 358, v.stage, 27, v.color || '#8ea4bf', 700); this.t(862, 310, String(v.made), 74, '#6be08a', 800, 'right'); this.t(862, 358, v.of, 27, '#8ea4bf', 700, 'right');
+    let x = 14; for (const q of v.seg) { const d = q.share * 848; g.fillStyle = q.col; g.fillRect(x + 1, 388, d - 2, 34); if (q.share > .13) this.t(x + d / 2, 406, q.n, 23, '#14181f', 700, 'center'); x += d; } g.fillStyle = '#fff'; g.fillRect(14 + v.mark * 848 - 2.5, 382, 5, 46);
+    const X = [486, 640]; v.cols.forEach((c, j) => { this.t(X[j], 452, c.mm, 30, K[c.k], 700, 'right'); this.t(X[j], 482, c.parts, 21, K[c.k], 600, 'right'); }); this.t(862, 466, v.both ? 'Change' : '', 24, '#8ea4bf', 600, 'right'); this.t(34, 466, 'Results', 26, '#8ea4bf', 600);
+    v.rows.forEach((r, i) => { const y = 500 + i * 50; g.fillStyle = i % 2 ? '#0c1420' : '#101d2d'; g.fillRect(14, y, 852, 50); this.t(34, y + 27, r.n + (r.u ? ', ' + r.u : ''), 27, '#c9d6e6', 600); v.cols.forEach((c, j) => this.t(X[j], y + 27, r.v[j], 36, K[c.k], 700, 'right')); this.t(862, y + 27, r.ch, 25, '#8fe0a8', 700, 'right'); });
+    this.t(34, 826, 'Cycle set by', 25, '#c9d6e6', 600); v.cols.forEach((c, j) => this.t(X[j], 826, c.by.replace('holding + ', 'hold + '), 22, K[c.k], 600, 'right'));
+    if (v.bad) this.lines(v.bad, 34, 868, 820, 26, '#ffb3ab', 2); else if (v.why.length === 1) this.lines(plain(v.why[0]), 34, 868, 820, 25, '#c9d6e6', 2); else v.why.slice(0, 3).forEach((q, i) => this.t(34, 862 + i * 31, plain(q), 23, '#c9d6e6', 500)); if (!v.live && v.both) this.b('tclr', 742, 804, 120, 44, 'CLEAR', T.clear, { px: 22, name: 'Clear the results' });
+  }
   product(s, thumbs) {
     this.t(34, 132, 'What should the machine make?', 34, '#f2f6fb', 700); KEYS.forEach((k, i) => { const x = 14 + i % 2 * 430, y = 172 + (i >> 1) * 254, on = s.prod === k; this.b('p' + k, x, y, 420, 240, '', () => this.A.change(k), { on, name: 'Make: ' + PRODUCTS[k].name.toLowerCase() }); this.g.fillStyle = '#253040'; this.g.beginPath(); this.g.roundRect(x + 10, y + 10, 400, 168, 8); this.g.fill(); if (thumbs[k]) this.g.drawImage(thumbs[k], x + 95, y + 12, 226, 164); this.t(x + 210, y + 209, PRODUCTS[k].name, 32, on ? '#1c1500' : '#f2f6fb', 700, 'center'); });
   }
   set(s) {
     SETTINGS.forEach(([id, n, d], i) => { const y = 108 + i * 84; this.t(34, y + 38, n, 30, '#c9d6e6', 600); this.t(588, y + 38, this.A.value(id), 34, '#f2f6fb', 700, 'right'); this.b(id + '-', 616, y, 118, 74, '−', () => this.A.set(id, -d), { px: 46, name: n + ' down' }); this.b(id + '+', 744, y, 118, 74, '+', () => this.A.set(id, d), { px: 46, name: n + ' up' }); });
-    this.t(34, 822, 'Colour', 30, '#c9d6e6', 600); s.colors.forEach((c, i) => this.b('c' + i, 186 + i * 114, 786, 100, 70, '', c.act, { col: c.hex, name: 'Colour: ' + c.name })); this.b('all', 14, 868, 330, 68, 'ALL SETTINGS', this.A.settings, { px: 29 }); this.trial(358, 504);
+    this.t(34, 822, 'Colour', 30, '#c9d6e6', 600); s.colors.forEach((c, i) => this.b('c' + i, 186 + i * 114, 786, 100, 70, '', c.act, { col: c.hex, name: 'Colour: ' + c.name })); this.b('all', 14, 868, 848, 68, 'ALL SETTINGS', this.A.settings, { px: 29 });
   }
   charts(s) {
     const r = s.r, T = r.t_set || 1, P = [], Z = [], h = r.geo.h * 500; for (let i = 0; i <= 60; i++) { P.push([T * i / 60, r.meanTempAt(T * i / 60)]); const z = -h + 2 * h * i / 60; Z.push([z, r.residual.sigma(z / 1000) / 1e6]); }

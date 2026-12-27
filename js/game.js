@@ -216,19 +216,19 @@ function hint(r) {
 
 /* the machine's own touchscreen, and what the buttons do */
 let scrT = -1, tp = null, CT = null, estop = false, beltAt = 1; const live = {};
-function screen(r, Tn, now) { live.Tn = Tn; const far = Math.hypot(camera.position.x, camera.position.z - .9) > 2.6; if (now - scrT < (far ? .5 : .12)) return; scrT = now; if (tp && ME.screen.mesh.visible) tp.draw(thumbs); }
+function screen(r, Tn, now) { live.Tn = Tn; const far = Math.hypot(camera.position.x, camera.position.z - .9) > 2.6; if (now - scrT < (far ? .5 : test && test.live && tp && tp.page === 'trial' ? .05 : .12)) return; scrT = now; if (tp && ME.screen.mesh.visible) tp.draw(thumbs); }
 const NAMES = ['red', 'blue', 'green', 'yellow', 'natural', 'black'];
 const A = {
-  start() { if (estop) return toast('Release the emergency stop first.'); if (sim.mode === 'man') return toast('The switch is on HAND. Use the screen, or turn the switch to AUTO.'); if (!sim.run) start(); else toast('It is already running.'); },
+  start() { if (estop) return toast('Release the emergency stop first.'); if (sim.mode === 'man') return toast('The switch is on HAND. Use the screen, or turn the switch to AUTO.'); if (!sim.run) { if (tp.page === 'trial' && !test.live) test.go(); else start(); } else toast('It is already running.'); },
   stop() { if (sim.run) { start(); toast('Stopped. START carries on from here.'); } },
   door: () => toggleDoor(), mode: () => { setMode(sim.mode === 'man' ? 'auto' : 'man'); if (tp) tp.page = 'run'; toast(sim.mode === 'man' ? 'By hand: use the buttons on the screen.' : 'Automatic: press START.'); },
   estop() { estop = !estop; if (estop && sim.run) start(); toast(estop ? 'Emergency stop. Press the red button again to release it.' : 'Emergency stop released.'); },
   cut: () => toggleCut(), xray: () => setX(!ME.isX), watch: () => estop ? A.start() : watchOne(), last: () => $('lastBtn').onclick(), parts: () => openCard('mould-core'),
-  belt() { beltAt = (beltAt + 1) % 3; $('belt').value = beltAt; $('belt').oninput(); }, change: k => changeTo(k), settings: () => openPanel(true), trial: () => swap ? toast('Wait until the new mould is in, or press Skip.') : test.open(), model: () => { location.href = 'dashboard.html'; },
+  belt() { beltAt = (beltAt + 1) % 3; $('belt').value = beltAt; $('belt').oninput(); }, change: k => changeTo(k), settings: () => openPanel(true), trial: { choose: v => test.choose(v), thicker: d => test.thicker(d), amount: n => test.amount(n), step: d => test.step(d), go: () => test.go(), clear: () => test.clear() }, model: () => { location.href = 'dashboard.html'; },
   hand(id, v) { if (estop) return toast('Release the emergency stop first.'); $(id).value = v; lever(); },
   set(id, d) { const e = $(id), v = clamp(Math.round(((parseFloat(e.value) || 0) + d) / Math.abs(d)) * Math.abs(d), +e.min, +e.max); e.value = +v.toFixed(2); e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); },
   value: id => id === 'ncav' ? $('ncav').value : $(id + 'V').textContent,
-  state: () => ({ run: sim.run, stage: sim.stage, made: sim.made, guard: guardOpen(), mode: sim.mode, cut: cutTo !== null, x: ME.isX, watch: !!watch, belt: sim.belt, estop, swap: !!swap, r: cached, Tn: live.Tn ?? 25, say: live.say || '', prod: $('prod').value, thumb: thumbs[$('prod').value],
+  state: () => ({ run: sim.run, stage: sim.stage, made: sim.made, guard: guardOpen(), mode: sim.mode, cut: cutTo !== null, x: ME.isX, watch: !!watch, belt: sim.belt, estop, swap: !!swap, r: cached, Tn: live.Tn ?? 25, say: live.say || '', trial: test && test.view(), prod: $('prod').value, thumb: thumbs[$('prod').value],
     now: sim.stage === 'IDLE' || sim.mode === 'man' ? undefined : sim.t - cached.t_close, hand: ['lvMould', 'lvScrew', 'lvPin'].map(i => +$(i).value), colors: [...document.querySelectorAll('#swatch button')].map((b, i) => ({ hex: b.dataset.c, name: NAMES[i], act: () => b.click() })) })
 };
 const atPanel = () => !!focus && focus.id === 'hmi' && !panel && !$('card').classList.contains('on');
@@ -582,6 +582,8 @@ let folk = null, clock = 0;
 /* the mould trial: see thickness.js. It borrows the machine for one order at a time. */
 let test = null;
 const testHooks = {
+  /* the trial ends if the machine is taken over by something else, or a setting is changed under it */
+  mine: r => !swap && !watch && sim.mode === 'auto' && solve() === r,
   get: () => num('h', .5, 6), cut: () => cutTo !== null,
   inside() { if (ME.isX) setX(false); const on = cutTo === null, z = focus.z0; fly('test'); focus.z0 = z; if (on) focus.v = VIEW.testIn; cutIt(on ? 0 : null); }, clock: () => ({ t: sim.t, shots: sim.shots, run: sim.run, out: sim.released }),
   setting(v) { const s = String(+v.toFixed(1)); if (+$('h').value !== +s) $('h').value = s; return solve(); },
@@ -594,7 +596,7 @@ const testHooks = {
   },
   stop() { sim.run = sim.once = false; sim.left = 0; sim.t = 0; sim.stage = 'IDLE'; sim.released = false; sync(); },
   view(on) {
-    if (on) { if (sim.run) sim.once = true; if (held || focus || watch) closeCard(); if (panel) openPanel(false); if (document.pointerLockElement) document.exitPointerLock(); span = [.95, -.78]; fly('test'); }
+    if (on) { if (sim.run && !test.live) sim.once = true; if (held || focus || watch) closeCard(); if (panel) openPanel(false); if (document.pointerLockElement) document.exitPointerLock(); span = [.95, -.78]; fly('test'); }
     else if (focus && focus.id === 'test') { const z = cutTo; focus = null; if (z !== null) cutIt(null); back(); }
   }
 };

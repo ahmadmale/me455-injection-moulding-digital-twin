@@ -327,13 +327,13 @@ thumb looks.
   | Gear wheel | disc of the web's thickness | ejector pins on the web |
 
 - **Press the real buttons.** Everything can be worked from inside the hall; the on-screen menu is only a
-  shortcut. The control panel beside the yellow door has a touchscreen (RUN, PRODUCT, SET, CHARTS, MODEL)
+  shortcut. The control panel beside the yellow door has a touchscreen (RUN, PRODUCT, SET, CHARTS, MODEL, MOULD TRIAL)
   and START, STOP, GUARD DOOR, an AUTO/HAND switch and an emergency stop that has to be released before
   the machine runs again. The service post in front has START, STOP, CUT OPEN, X-RAY and WATCH A PART,
   the inspection stand has CHECK THE LAST PART and the machine manual, and the conveyor has its own speed
   switch. The signal tower shows green when running, amber when it waits and red for guard or emergency stop.
-- **Mould trial** (MOULD TRIAL on the machine's touchscreen, the button at the bottom left, or T). Trial
-  shots before production, with one setting changed. Two inputs, thickness and number of parts, a
+- **Mould trial.** Trial shots before production, with one setting changed. It is the MOULD TRIAL page of the
+  machine's own touchscreen; T or the button at the bottom left shows the same trial in a large panel. Two inputs, thickness and number of parts, a
   real-time timer, and the results in large numbers. Press *1.5 mm*, then *Start*: the machine makes the
   order while the timer counts real seconds. Press *3.0 mm* and *Start* again. The table then compares both
   orders and gives the reason for each change. Expected with the default lid: 32.2 and 7.5 MPa filling
