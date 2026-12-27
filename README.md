@@ -8,6 +8,11 @@
 | Ahmed Emad Malek | 2326841 |
 | Hasan Mücahit Akdoğan | 2518454 |
 
+### ▶ [Open the live factory](https://claude.ai/artifact/1H4wSHMqspwbRSLZqNwwDB)
+
+Nothing to install. It can take up to half a minute to appear. Click **Walk in**, then press **T** for the
+mould trial (1.5 mm against 3.0 mm) or **M** for the menu. To run it from this repository instead, see section 1.
+
 An interactive educational dashboard for the injection-moulding cycle. It walks through
 **filling → packing → cooling → ejection**, computes the process variables at each stage from
 simplified engineering models, and lets the user change the processing parameters and watch the
