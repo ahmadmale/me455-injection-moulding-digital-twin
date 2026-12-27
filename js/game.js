@@ -297,7 +297,7 @@ function place(dt) {
   if (watch) film(dt); if (swap) swapCam(dt);
   if (focus) focus.b = Math.min(1, focus.b + dt * 1.5);
   if (focus) {
-    const [p, t] = focus.v; tv.set(p[0] - t[0], p[1] - t[1], p[2] - t[2]); const r = tv.length() * focus.zoom * (W < H ? 1.55 : 1), a = Math.atan2(tv.x, tv.z) + focus.oy, e = clamp(Math.asin(tv.y / tv.length()) + focus.op, -.15, 1.35);
+    const [p, t] = focus.v; tv.set(p[0] - t[0], p[1] - t[1], p[2] - t[2]); const r = tv.length() * focus.zoom * (W >= H ? 1 : focus.id === 'hmi' ? H / 2 / Math.tan(camera.fov * Math.PI / 360) * Math.max(.44 / (W * .96), .82 / (H * .84)) / tv.length() : 1.55), a = Math.atan2(tv.x, tv.z) + focus.oy, e = clamp(Math.asin(tv.y / tv.length()) + focus.op, -.15, 1.35);
     tmp.position.set(t[0] + r * Math.sin(a) * Math.cos(e), Math.max(.15, t[1] + r * Math.sin(e)), t[2] + r * Math.cos(a) * Math.cos(e)); tmp.up.set(0, 1, 0); tmp.lookAt(...t); tq.copy(tmp.quaternion);
     const b = ease(focus.b); camera.position.lerpVectors(focus.p0, tmp.position, b); camera.quaternion.slerpQuaternions(focus.q0, tq, b);
     if (W > 720) camera.setViewOffset(W, H, ((watch || swap) && !held) || atPanel() ? 0 : (focus.id === 'test' ? $('test').getBoundingClientRect().width / 2 + 8 : W * (W > 900 ? .14 : .2)) * b, 0, W, H); else camera.setViewOffset(W, H, 0, ((watch || swap) && !held) || atPanel() ? 0 : H * .2 * b, W, H); blend = 1;
