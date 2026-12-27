@@ -181,9 +181,25 @@ The brief asks for this distinction to be explicit, so it is marked on screen:
 6. Residual stress assumes a fully constrained parabolic temperature profile and purely elastic response.
 7. Material properties are representative values for the polymer class, not measured data for a specific grade.
 
+### What the assumptions do to the results
+
+The two cases of the presentation (PP strip 120 × 60 mm, 2 cavities, 230 °C melt, 30 °C mould, 1.0 s fill,
+35 MPa hold, 3 s packing; A = 1.5 mm wall, B = 3.0 mm wall), solved again with one assumption changed at a time:
+
+| Assumption | Changed to | Effect |
+|---|---|---|
+| Frozen skin, `C_f = 1` | no skin, `C_f = 0` | filling pressure falls from 32.2 to 13.1 MPa in A and from 7.5 to 5.0 MPa in B |
+| Mould wall stays at 30 °C | 40 °C | cooling rises from 2.52 to 2.85 s in A and from 10.07 to 11.40 s in B; B makes 500 parts/h instead of 551, A is unchanged because holding and the screw set its cycle |
+| Mean cavity pressure in holding = 35 MPa | 25 MPa, as if pressure were lost along the part | clamp force falls from 51.4 to 36.7 t, linear shrinkage rises from 2.43 to 2.60 % |
+
+In all three checks the thin wall still needs more filling pressure and still makes more parts per hour, so the
+comparison does not depend on them. Each row can be repeated on `dashboard.html`: the skin coefficient is under
+**Model options**, the mould temperature and holding pressure are in the settings.
+
 ## 5. Limitations
 
-- Because filling is isothermal, the predicted pressure is a **lower bound**; a real machine needs more.
+- The filling pressure is the least certain result. With `C_f = 0` it is the plain isothermal value, which
+  is on the low side; with the skin it is an estimate that depends on the assumed `C_f`.
 - No weld lines, air traps, sink marks, warpage direction, fibre orientation or mould deflection.
 - The cup is treated as straight-sided; its draft, rim and the cap's thread are not in the flow calculation.
 - The gear is calculated as a plain disc with the thickness of its web. Teeth, hub and rim are drawn only.

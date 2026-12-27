@@ -427,7 +427,9 @@ function renderAssumptions(r) {
       <li>Residual stress assumes a fully constrained parabolic temperature profile and elastic response.</li>
       <li>No runner system, no fountain-flow or fibre-orientation effects, no mould deflection, single material.</li>
     </ul>
-    <b>Limitations</b> — because filling is treated as isothermal, the predicted pressure is a lower bound;
-    real machines need more. The model cannot predict weld lines, air traps, sink marks or warpage direction.
+    <b>What they do to the results</b> — the filling pressure is the least certain number: it depends strongly on the
+    skin coefficient, and with no skin it is the plain isothermal value, which is on the low side. A mould wall that warms up
+    makes real cooling slower. Pressure lost along the part would lower the clamp force and raise the shrinkage.<br>
+    <b>Limitations</b> — the model cannot predict weld lines, air traps, sink marks or warpage direction.
     It is an educational process-monitoring aid, not a replacement for a full 3-D filling simulation.`;
 }
