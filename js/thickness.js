@@ -24,7 +24,7 @@ const ROWS = [
   ['Cooling time', 's', 2, r => r.t_cool, (r, t) => clamp(t - r.t_close - r.t_fill, 0, r.t_cool), 'longer', 'shorter'],
   ['Cycle time', 's', 2, r => r.t_cycle, (r, t) => t, 'longer', 'shorter'],
   ['Parts per hour', '', 0, r => r.shotsPerHour, () => null, 'more', 'fewer'],
-  ['Time for the order', 's', 2, (r, o) => total(o), null, 'longer', 'shorter']
+  ['Total time', 's', 2, (r, o) => total(o), null, 'longer', 'shorter']
 ];
 const says = r => r.limit === 'screw' ? 'holding + screw' : 'cooling';
 
@@ -43,7 +43,7 @@ function why(a, b) {
 /* h: { setting(mm) -> result, get() -> mm, facts() -> text, rest() -> the other settings as a key, mine() -> may the trial go on,
         begin(shots) -> bool, stop(), clock() -> { t, shots, run, out }, warn(r) -> text, view(on), leave(), inside(), cut() -> bool } */
 export function thicknessTest(h) {
-  let runs = [], on = false, live = null, shots0 = 0, last = '', want = 0, rest = '', vm = null;
+  let runs = [], on = false, live = null, shots0 = 0, last = '', want = 0, rest = '', vm = null, mode = 'cool';   /* what the big timer shows: 'cool' or 'total' */
   $('tRows').innerHTML = ROWS.map(([n, u], i) => `<tr${i === 5 ? ' class="ord"' : ''}><th>${n}${u ? ` <i>${u}</i>` : ''}</th><td id="tA${i}"></td><td id="tB${i}"></td><td class="ch" id="tC${i}"></td></tr>`).join('') + '<tr class="by"><th>Cycle set by</th><td id="tAs"></td><td id="tBs"></td><td></td></tr>';
   const put = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
   const plan = () => { const r = h.setting(h.get()); return order(r, want || r.n_cav); };
@@ -60,6 +60,8 @@ export function thicknessTest(h) {
   function stop() { if (!live) return; live = null; h.stop(); update(true); }
   function clear() { if (live) stop(); runs = []; update(true); }
 
+  function show(m) { mode = m; update(true); }
+
   /* everything there is to show, as text: the panel and the touchscreen only draw it */
   function model() {
     const c = h.clock(), done = live ? c.shots - shots0 : 0, now = live || plan(), t = live ? c.t : 0, r0 = now.r;
@@ -71,8 +73,8 @@ export function thicknessTest(h) {
     let s = 0; const seg = STAGES.map(([n, k, col]) => { const x = { n, from: s, d: r0[k], col, share: r0[k] / r0.t_cycle }; s += r0[k]; return x; }), cur = live ? seg.find(x => t < x.from + x.d) || seg[4] : null;
     return {
       live: !!live, picks: [whole(10, r0.n_cav), whole(50, r0.n_cav)], h: now.h, mm: mm(now.h), n: now.n, bad: h.warn(r0), both, seg, mark: live ? t / r0.t_cycle : fresh ? 0 : 1, facts: 'Kept the same: ' + h.facts(),
-      time: time.toFixed(time < 100 ? 2 : 1), made: live ? Math.min(now.n, (done + (c.out ? 1 : 0)) * r0.n_cav) : fresh ? 0 : now.n, of: 'of ' + many(now.n), color: cur ? cur.col : '',
-      stage: cur ? { Close: 'Mould closing', Fill: 'Filling', Pack: 'Packing', Cool: r0.limit === 'screw' && t - r0.t_close - r0.t_fill > r0.t_cool ? 'Screw reloading' : 'Cooling', Eject: 'Ejection' }[cur.n] + (c.run ? now.shots > 1 ? `, shot ${done + 1}/${now.shots}` : '' : ', paused') : fresh ? `${now.shots} ${now.shots === 1 ? 'shot' : 'shots'} × ${many(r0.n_cav)}` : time >= 60 ? `Finished: ${Math.floor(time / 60)} min ${Math.round(time % 60)} s` : 'Order finished',
+      mode, clock: (x => x.toFixed(x < 100 ? 2 : 1))(mode === 'total' ? time : live ? clamp(t - r0.t_close - r0.t_fill, 0, r0.t_cool) : fresh ? 0 : r0.t_cool), time: time.toFixed(time < 100 ? 2 : 1), made: live ? Math.min(now.n, (done + (c.out ? 1 : 0)) * r0.n_cav) : fresh ? 0 : now.n, of: 'of ' + many(now.n), color: cur ? cur.col : '',
+      stage: cur ? { Close: 'Mould closing', Fill: 'Filling', Pack: 'Packing', Cool: r0.limit === 'screw' && t - r0.t_close - r0.t_fill > r0.t_cool ? 'Screw reloading' : 'Cooling', Eject: 'Ejection' }[cur.n] + (c.run ? now.shots > 1 ? `, shot ${done + 1}/${now.shots}` : '' : ', paused') : fresh ? `${now.shots} ${now.shots === 1 ? 'shot' : 'shots'} × ${many(r0.n_cav)}` : mode === 'cool' ? 'Cooling, each shot' : time >= 60 ? `Finished: ${Math.floor(time / 60)} min ${Math.round(time % 60)} s` : 'Order finished',
       cols: cols.map(([o, k]) => ({ mm: mm(o.h), parts: many(o.n), k, by: k === 'live' && first ? '…' : says(o.r) })),
       rows: ROWS.map(R => { const [n, u, , end, , more, less] = R, q = both ? end(b.r, b) / end(a.r, a) : 1; return { n, u, v: cols.map(c => cell(c, R)), ch: !both ? '' : near(q, 1) ? 'same' : `${(q > 1 ? q : 1 / q).toFixed(1)}× ${q > 1 ? more : less}` }; }),
       why: both ? why(a, b) : live ? [] : fresh ? [`Pale numbers are the forecast. ${r0.n_cav > 1 ? `The mould has ${r0.n_cav} cavities, so each shot makes ${r0.n_cav} parts at once.` : 'The mould has 1 cavity, so each shot makes 1 part.'}`] : ['Now change the thickness or the number of parts and press Start again.']
@@ -88,13 +90,13 @@ export function thicknessTest(h) {
   const view = () => vm || (vm = model());
 
   function draw(force) {
-    const v = view(), key = [v.cols.map(c => c.mm + c.parts + c.k).join(), v.time, v.stage, v.rows[0].v[0]].join('|'); if (!force && key === last) return; last = key;
+    const v = view(), key = [v.cols.map(c => c.mm + c.parts + c.k).join(), v.time, v.mode, v.stage, v.rows[0].v[0]].join('|'); if (!force && key === last) return; last = key;
     ['A', 'B'].forEach((L, j) => {
       const c = v.cols[j], k = c ? c.k : ''; $('tH' + L).innerHTML = c ? `${c.mm}<i>${c.parts}</i>` : ''; $('tH' + L).className = k;
       v.rows.forEach((r, i) => { put('t' + L + i, c ? r.v[j] : ''); $('t' + L + i).className = k; }); put('t' + L + 's', c ? c.by : ''); $('t' + L + 's').className = k;
     });
     v.rows.forEach((r, i) => put('tC' + i, r.ch)); $('tWhy').innerHTML = v.bad ? `<p class="bad">${v.bad}</p>` : v.why.map(x => `<p>${x}</p>`).join('');
-    put('tClock', v.time); put('tMade', String(v.made)); put('tOf', v.of); put('tStage', v.stage); $('tStage').style.color = v.color;
+    put('tClock', v.clock); $('tClock').parentElement.classList.toggle('cool', v.mode === 'cool'); $('tCool').classList.toggle('on', v.mode === 'cool'); $('tTotal').classList.toggle('on', v.mode === 'total'); put('tMade', String(v.made)); put('tOf', v.of); put('tStage', v.stage); $('tStage').style.color = v.color;
     $('tBar').innerHTML = v.seg.map(x => `<span style="flex:${x.d.toFixed(3)};background:${x.col}">${x.share > .13 ? x.n : ''}</span>`).join('') + `<i style="left:${(v.mark * 100).toFixed(2)}%"></i>`;
     put('tVal', v.mm); $('tRange').value = v.h * 1000; if (document.activeElement !== $('tNum')) $('tNum').value = v.n;
     for (const id of ['tRange', 'tMinus', 'tPlus', 'tThin', 'tThick', 'tNum', 'tLess', 'tMore', 'tTen', 'tFifty']) $(id).disabled = v.live;
@@ -106,10 +108,11 @@ export function thicknessTest(h) {
   $('tMinus').onclick = () => choose(h.get() - .1); $('tPlus').onclick = () => choose(h.get() + .1); $('tThin').onclick = () => choose(1.5); $('tThick').onclick = () => choose(3);
   $('tNum').oninput = () => amount(parseInt($('tNum').value, 10)); $('tNum').onblur = () => update(true); $('tNum').onkeydown = e => { if (e.key === 'Enter') { $('tNum').blur(); go(); } else if (e.key === 'Escape') $('tNum').blur(); };
   $('tLess').onclick = () => step(-1); $('tMore').onclick = () => step(1); $('tTen').onclick = () => amount(10); $('tFifty').onclick = () => amount(50);
+  $('tCool').onclick = () => show('cool'); $('tTotal').onclick = () => show('total');
   $('tGo').onclick = go; $('tInside').onclick = () => { h.inside(); update(true); }; $('tClear').onclick = clear;
   $('test').querySelectorAll('button').forEach(b => b.addEventListener('click', () => b.blur()));
   const api = {
-    get on() { return on; }, get live() { return !!live; }, get runs() { return runs; }, go, clear, choose, thicker: d => choose(h.get() + d), amount, step, view, tick: () => update(false),
+    get on() { return on; }, get live() { return !!live; }, get runs() { return runs; }, go, clear, choose, show, thicker: d => choose(h.get() + d), amount, step, view, tick: () => update(false),
     open() { on = true; document.body.classList.add('test'); $('test').classList.add('on'); h.view(true); update(true); },
     /* keep = something else has already taken over the camera */
     close(keep) { if (!on) return; on = false; if (live) { live = null; h.leave(); } document.body.classList.remove('test'); $('test').classList.remove('on'); if (document.activeElement) document.activeElement.blur(); if (!keep) h.view(false); }

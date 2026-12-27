@@ -224,7 +224,7 @@ const A = {
   door: () => toggleDoor(), mode: () => { setMode(sim.mode === 'man' ? 'auto' : 'man'); if (tp) tp.page = 'run'; toast(sim.mode === 'man' ? 'By hand: use the buttons on the screen.' : 'Automatic: press START.'); },
   estop() { estop = !estop; if (estop && sim.run) start(); toast(estop ? 'Emergency stop. Press the red button again to release it.' : 'Emergency stop released.'); },
   cut: () => toggleCut(), xray: () => setX(!ME.isX), watch: () => estop ? A.start() : watchOne(), last: () => $('lastBtn').onclick(), parts: () => openCard('mould-core'),
-  belt() { beltAt = (beltAt + 1) % 3; $('belt').value = beltAt; $('belt').oninput(); }, change: k => changeTo(k), settings: () => openPanel(true), trial: { choose: v => test.choose(v), thicker: d => test.thicker(d), amount: n => test.amount(n), step: d => test.step(d), go: () => test.go(), clear: () => test.clear() }, model: () => { location.href = 'dashboard.html'; },
+  belt() { beltAt = (beltAt + 1) % 3; $('belt').value = beltAt; $('belt').oninput(); }, change: k => changeTo(k), settings: () => openPanel(true), trial: { choose: v => test.choose(v), thicker: d => test.thicker(d), amount: n => test.amount(n), step: d => test.step(d), go: () => test.go(), clear: () => test.clear(), show: m => test.show(m) }, model: () => { location.href = 'dashboard.html'; },
   hand(id, v) { if (estop) return toast('Release the emergency stop first.'); $(id).value = v; lever(); },
   set(id, d) { const e = $(id), v = clamp(Math.round(((parseFloat(e.value) || 0) + d) / Math.abs(d)) * Math.abs(d), +e.min, +e.max); e.value = +v.toFixed(2); e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); },
   value: id => id === 'ncav' ? $('ncav').value : $(id + 'V').textContent,

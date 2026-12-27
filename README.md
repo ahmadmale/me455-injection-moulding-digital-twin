@@ -339,7 +339,8 @@ thumb looks.
   switch. The signal tower shows green when running, amber when it waits and red for guard or emergency stop.
 - **Mould trial.** Trial shots before production, with one setting changed. It is the MOULD TRIAL page of the
   machine's own touchscreen; T or the button at the bottom left shows the same trial in a large panel. Two inputs, thickness and number of parts, a
-  real-time timer, and the results in large numbers. Press *1.5 mm*, then *Start*: the machine makes the
+  real-time timer, and the results in large numbers. The timer shows the cooling time, counted from the end
+  of filling; **Total time** switches it to the whole order. Press *1.5 mm*, then *Start*: the machine makes the
   order while the timer counts real seconds. Press *3.0 mm* and *Start* again. The table then compares both
   orders and gives the reason for each change. Expected with the default lid: 32.2 and 7.5 MPa filling
   pressure, 2.52 and 10.07 s cooling, 6.72 and 13.07 s cycle, 1071 and 551 parts per hour, 51.4 t clamp
