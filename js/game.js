@@ -243,7 +243,8 @@ const look = (dx, dy, k = .0023) => { if (held) { held.ry += dx * k * -2.2; held
    view follows the visible cursor: sideways movement turns you, height sets how far up or
    down you look, and resting near the left or right edge keeps you turning. */
 let canLock = !touch && !!canvas.requestPointerLock, everLocked = false, edge = 0;
-const lock = () => { if (!canLock || locked) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(noLock); } catch { noLock(); } };
+/* with the menu open the cursor is needed for its buttons, so the mouse is not captured then */
+const lock = ask => { if (!canLock || locked || (ask !== true && document.body.classList.contains('menu'))) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(noLock); } catch { noLock(); } };
 const noLock = () => { if (!everLocked) { canLock = false; $('lookBtn').hidden = true; } };
 document.addEventListener('pointerlockerror', noLock);
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) { everLocked = true; edge = 0; } mouse = null; document.body.classList.toggle('locked', locked); });
@@ -268,7 +269,7 @@ addEventListener('keydown', e => {
   if (atPanel()) { if ((k === 'e' || k === 'enter') && hov) { hover(true); act(); e.preventDefault(); return; } if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'escape', 'e'].includes(k)) { closeCard(); if (k !== 'escape' && k !== 'e') keys.add(k); e.preventDefault(); return; } }
   if (test && test.on) { if (k === 'tab' || (e.target.matches && e.target.matches('button') && (k === 'enter' || k === ' '))) return; if (k === 'escape' || k === 't') test.close(); else if (k === 'p' || k === 'enter' || k === ' ') test.go(); else if (k === 'c') testHooks.inside(); e.preventDefault(); return; }
   if (k === 't' && !swap && test) { test.open(); e.preventDefault(); return; }
-  if (!swap && (k === 'e' || k === 'enter')) { if (focus || held) closeCard(); else { hover(true); act(); } } else if (k === 'x') setX(!ME.isX); else if (k === 'c') toggleCut(); else if (k === 'v') watchOne(); else if (k === 'g') toggleDoor(); else if (k === 'p') start();
+  if (!swap && (k === 'e' || k === 'enter')) { if (focus || held) closeCard(); else { hover(true); act(); } } else if (k === 'x') setX(!ME.isX); else if (k === 'c') toggleCut(); else if (k === 'v') watchOne(); else if (k === 'g') toggleDoor(); else if (k === 'm') $('menuBtn').onclick(); else if (k === 'p') start();
   else if (k === 'tab') openPanel(!panel); else if (k === 'escape') { if (swap) endSwap(); else panel ? openPanel(false) : closeCard(); } else if (!swap && focus && (k === 'arrowright' || k === 'arrowleft')) step(k === 'arrowright' ? 1 : -1);
   else { keys.add(k); if (!k.startsWith('arrow')) return; } e.preventDefault();
 });
@@ -544,7 +545,7 @@ function setX(on) { if (swap && on) return; if (on && cutTo !== null) { cutIt(nu
 let tt = 0; function toast(s) { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 3600); }
 function enter() { entered = true; $('intro').classList.add('gone'); document.body.classList.add('in'); canvas.focus({ preventScroll: true }); lock(); }
 
-$('skipBtn').onclick = endSwap; $('backBtn').onclick = closeCard; $('menuBtn').onclick = () => { const m = document.body.classList.toggle('menu'); $('menuBtn').textContent = m ? 'Hide menu' : 'Menu'; }; if (touch) document.body.classList.add('menu', 'touch'); $('cClose').onclick = closeCard; $('cPrev').onclick = () => step(-1); $('cNext').onclick = () => step(1);
+$('skipBtn').onclick = endSwap; $('backBtn').onclick = closeCard; $('menuBtn').onclick = () => { const m = document.body.classList.toggle('menu'); $('menuBtn').textContent = m ? 'Hide menu' : 'Menu (M)'; if (m && document.pointerLockElement) document.exitPointerLock(); }; if (touch) document.body.classList.add('menu', 'touch'); $('cClose').onclick = closeCard; $('cPrev').onclick = () => step(-1); $('cNext').onclick = () => step(1);
 $('runBtn').onclick = start; $('pStart').onclick = start; $('panelBtn').onclick = () => openPanel(!panel); $('prodBtn').onclick = () => { openPanel(true); $('panel').scrollTop = 0; }; $('panelClose').onclick = () => openPanel(false);
 $('xBtn').onclick = () => setX(!ME.isX); $('doorBtn').onclick = toggleDoor; $('partsBtn').onclick = () => openCard(focus ? focus.id : 'mould-core'); $('cutBtn').onclick = toggleCut; $('watchBtn').onclick = watchOne; $('cTake').onclick = takeOut;
 $('lastBtn').onclick = () => { const f = [...free].reverse().find(x => x.no); f ? hold(f) : toast('No part yet. Press "Watch a part being made" or start the machine.'); };
@@ -553,7 +554,7 @@ $('cCut').oninput = () => { const v = $('cCut').value / 100; if (held) { if (v &
 $('cNames').onclick = () => { names = !names; $('cNames').textContent = names ? 'Hide names' : 'Show names'; if (held && held.sel) pick(held.sel); }; $('mTemp').onclick = () => mode(0); $('mStress').onclick = () => mode(1); $('mPlain').onclick = () => mode(2);
 $('mAuto').onclick = () => setMode('auto'); $('mMan').onclick = () => setMode('man'); for (const k of ['lvMould', 'lvScrew', 'lvPin']) $(k).oninput = lever;
 $('belt').oninput = () => { sim.belt = +$('belt').value; $('beltV').textContent = sim.belt ? sim.belt + '×' : 'stopped'; }; $('mat').addEventListener('change', () => { $('Te').value = DB.materials[$('mat').value].T_eject; });
-document.querySelectorAll('#swatch button').forEach(b => { b.onclick = () => { color = new THREE.Color(b.dataset.c); document.querySelectorAll('#swatch button').forEach(x => x.classList.toggle('sel', x === b)); }; }); $('lookBtn').onclick = lock;
+document.querySelectorAll('#swatch button').forEach(b => { b.onclick = () => { color = new THREE.Color(b.dataset.c); document.querySelectorAll('#swatch button').forEach(x => x.classList.toggle('sel', x === b)); }; }); $('lookBtn').onclick = () => lock(true);
 function setSpeed(v) { sim.speed = v; $('speed').value = v; $('spV').textContent = v + '×'; } $('speed').oninput = () => setSpeed(+$('speed').value); $('go').onclick = enter;
 document.querySelectorAll('#bar button').forEach(b => b.addEventListener('click', () => { b.blur(); if (!focus && !panel) canvas.focus({ preventScroll: true }); }));
 
