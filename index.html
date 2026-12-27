@@ -18,6 +18,7 @@
 
 <div id="bar">
   <button id="menuBtn">Menu</button>
+  <button id="testBtn">Thickness test</button>
   <button id="runBtn" class="on">Start machine</button>
   <button id="panelBtn">Settings</button>
   <button id="doorBtn">Open guard</button>
@@ -50,6 +51,17 @@
   <div id="cFigs"></div>
   <div class="nav" id="cStep"><button id="cPrev">Previous part</button><button id="cNext">Next part</button></div>
   <div class="tip" id="cTip"></div>
+</aside>
+
+<aside id="test" aria-label="Thickness test">
+  <div class="tt"><b>Thickness test</b><button id="tClear">Clear</button><button id="tClose">Close</button></div>
+  <div class="tin"><div class="tl"><span>Input: part thickness</span><b id="tVal"></b></div>
+    <div class="tr"><button id="tMinus" aria-label="0.1 mm thinner">−</button><input type="range" id="tRange" min="1" max="4" step="0.1" aria-label="Part thickness in millimetres"><button id="tPlus" aria-label="0.1 mm thicker">+</button><button id="tThin">1.5 mm</button><button id="tThick">3.0 mm</button></div>
+    <div id="tSame"></div></div>
+  <div class="tgo"><button id="tGo">Start</button><div class="tc"><div><span id="tClock">0.00</span> s</div><div id="tStage"></div></div><button id="tInside">Look inside</button></div>
+  <div id="tBar"></div>
+  <table><thead><tr><th>Outputs</th><td id="tHA"></td><td id="tHB"></td><td class="ch">Change</td></tr></thead><tbody id="tRows"></tbody></table>
+  <div id="tWhy"></div>
 </aside>
 
 <aside id="panel">

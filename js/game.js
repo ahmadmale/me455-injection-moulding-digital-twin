@@ -12,6 +12,7 @@ import { plastic, dress, warm, traces, layout, partGeo } from './product.js';
 import { PRODUCTS, KEYS, FLOW } from './catalog.js';
 import { Cut, cutTwin, Faces, CAP_LAYER } from './cut.js';
 import { buildControls, Touch } from './controls.js';
+import { thicknessTest } from './thickness.js';
 import { HALL, BLOCKERS, RACK, loadTextures, buildHall, Floor, buildProps, buildMachines, buildTooling, crateGeo } from './world.js';
 
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search);
@@ -40,7 +41,8 @@ const VIEW = {
   'platen-fix': [[-1.25, 2.0, 1.75], [-.5, 1.6, 0]], 'platen-mov': [[-1.0, 2.0, 1.8], [-1.6, 1.6, 0]], 'platen-end': [[-2.7, 2.1, 1.9], [-3.3, 1.6, 0], .1],
   tie: [[-1.3, 2.35, 1.5], [-1.5, 1.9, 0]], toggle: [[-2.15, 1.72, 1.75], [-2.45, 1.58, 0], .45], drive: [[2.7, 2.2, 1.9], [2.3, 1.6, 0]], guard: [[-1.18, 1.75, 2.4], [-1.18, 1.6, 0]], guardframe: [[-.9, 1.75, 2.6], [-1.18, 1.6, 0]],
   bed: [[-2.0, 1.4, 3.0], [-1.2, .6, 0]], belt: [[-.2, 1.5, 3.1], [-1.0, .4, 1.2]], hmi: [[.01, 1.71, 1.56], [.01, 1.655, .93]], cover: [[-2.6, 2.0, 2.7], [-2.8, 1.6, 0]],
-  cabinet: [[2.7, 1.5, 2.6], [2.4, .7, 0]], carriage: [[1.6, 1.7, 2.2], [1.5, 1.25, 0]], robot: [[-2.4, 2.6, 2.7], [-1.0, 2.75, -.6]]
+  cabinet: [[2.7, 1.5, 2.6], [2.4, .7, 0]], carriage: [[1.6, 1.7, 2.2], [1.5, 1.25, 0]], robot: [[-2.4, 2.6, 2.7], [-1.0, 2.75, -.6]],
+  test: [[-.55, 1.95, 2.75], [-.95, 1.35, 0]], testIn: [[-.70, 1.84, .82], [-1.0, 1.6, 0]]
 };
 const ORDER = ['hopper', 'barrel', 'heater', 'screw', 'check', 'cushion', 'nozzle', 'sprue', 'mould-cav', 'mould-core', 'cool', 'melt', 'skin', 'pin', 'platen-fix', 'platen-mov', 'platen-end', 'tie', 'toggle', 'guard', 'guardframe', 'drive', 'carriage', 'cabinet', 'bed', 'cover', 'belt', 'robot', 'hmi'];
 
@@ -264,6 +266,8 @@ addEventListener('keydown', e => {
   if (e.target.matches && e.target.matches('input,select')) return; const k = keyOf(e);
   if (e.ctrlKey || e.metaKey || e.altKey) return; if (!entered) { if (k === 'enter' || k === ' ') enter(); return; }
   if (atPanel()) { if ((k === 'e' || k === 'enter') && hov) { hover(true); act(); e.preventDefault(); return; } if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'escape', 'e'].includes(k)) { closeCard(); if (k !== 'escape' && k !== 'e') keys.add(k); e.preventDefault(); return; } }
+  if (test && test.on) { if (k === 'tab' || (e.target.matches && e.target.matches('button') && (k === 'enter' || k === ' '))) return; if (k === 'escape' || k === 't') test.close(); else if (k === 'p' || k === 'enter' || k === ' ') test.go(); else if (k === 'c') testHooks.inside(); e.preventDefault(); return; }
+  if (k === 't' && !swap && test) { test.open(); e.preventDefault(); return; }
   if (!swap && (k === 'e' || k === 'enter')) { if (focus || held) closeCard(); else { hover(true); act(); } } else if (k === 'x') setX(!ME.isX); else if (k === 'c') toggleCut(); else if (k === 'v') watchOne(); else if (k === 'g') toggleDoor(); else if (k === 'p') start();
   else if (k === 'tab') openPanel(!panel); else if (k === 'escape') { if (swap) endSwap(); else panel ? openPanel(false) : closeCard(); } else if (!swap && focus && (k === 'arrowright' || k === 'arrowleft')) step(k === 'arrowright' ? 1 : -1);
   else { keys.add(k); if (!k.startsWith('arrow')) return; } e.preventDefault();
@@ -295,7 +299,7 @@ function place(dt) {
     const [p, t] = focus.v; tv.set(p[0] - t[0], p[1] - t[1], p[2] - t[2]); const r = tv.length() * focus.zoom * (W < H ? 1.55 : 1), a = Math.atan2(tv.x, tv.z) + focus.oy, e = clamp(Math.asin(tv.y / tv.length()) + focus.op, -.15, 1.35);
     tmp.position.set(t[0] + r * Math.sin(a) * Math.cos(e), Math.max(.15, t[1] + r * Math.sin(e)), t[2] + r * Math.cos(a) * Math.cos(e)); tmp.up.set(0, 1, 0); tmp.lookAt(...t); tq.copy(tmp.quaternion);
     const b = ease(focus.b); camera.position.lerpVectors(focus.p0, tmp.position, b); camera.quaternion.slerpQuaternions(focus.q0, tq, b);
-    if (W > 720) camera.setViewOffset(W, H, ((watch || swap) && !held) || atPanel() ? 0 : W * (W > 900 ? .14 : .2) * b, 0, W, H); else camera.setViewOffset(W, H, 0, ((watch || swap) && !held) || atPanel() ? 0 : H * .2 * b, W, H); blend = 1;
+    if (W > 720) camera.setViewOffset(W, H, ((watch || swap) && !held) || atPanel() ? 0 : (focus.id === 'test' ? $('test').getBoundingClientRect().width / 2 + 8 : W * (W > 900 ? .14 : .2)) * b, 0, W, H); else camera.setViewOffset(W, H, 0, ((watch || swap) && !held) || atPanel() ? 0 : H * .2 * b, W, H); blend = 1;
   } else if (blend > 0) { if (camera.view) { camera.clearViewOffset(); camera.updateProjectionMatrix(); } const j = 1 - Math.exp(-dt * 7); camera.position.lerp(cpos, j); camera.quaternion.slerp(cq, j); blend = camera.position.distanceTo(cpos) < .02 ? 0 : 1; }
   else { camera.position.copy(cpos); camera.quaternion.copy(cq); }
   if (held) carry(dt);
@@ -572,6 +576,25 @@ function hud(r, Tn, now) {
 let floor = null, last = 0, slow = 0, frames = 0;
 /* the crew, and the two machines behind yours, which run on their own */
 let folk = null, clock = 0;
+
+/* the thickness test: see thickness.js. It borrows the machine for one shot at a time. */
+let test = null;
+const testHooks = {
+  get: () => num('h', .5, 6), cut: () => cutTo !== null,
+  inside() { if (ME.isX) setX(false); const on = cutTo === null, z = focus.z0; fly('test'); focus.z0 = z; if (on) focus.v = VIEW.testIn; cutIt(on ? 0 : null); }, clock: () => ({ t: sim.t, shots: sim.shots, run: sim.run }),
+  setting(v) { const s = String(+v.toFixed(1)); if (+$('h').value !== +s) $('h').value = s; return solve(); },
+  facts: () => { const r = cached; return `${making().name.toLowerCase()}, ${r.mat.name.replace(/ \(.*/, '').toLowerCase()}, melt ${r.T_melt} °C, mould ${r.T_mould} °C, holding ${(r.p_hold / 1e6).toFixed(0)} MPa`; },
+  warn: r => !r.coolingValid ? 'The part never cools to its demoulding temperature with these settings.' : shortOf(r) < 1 ? `Too thin: the melt freezes when the mould is only ${(shortOf(r) * 100).toFixed(0)} % full.` : flashOf(r) ? 'The clamp cannot hold the mould shut: plastic squeezes out as flash.' : '',
+  begin() {
+    if (estop) { toast('Release the emergency stop first.'); return false; } if (swap || !cached.coolingValid) return false; if (sim.mode === 'man') setMode('auto');
+    sim.doorTo = sim.door = 0; ME.door(0); setSpeed(1); sim.t = 0; sim.stage = 'CLOSING'; sim.released = false; sim.once = true; sim.run = true; sync(); return true;
+  },
+  stop() { sim.run = sim.once = false; sim.t = 0; sim.stage = 'IDLE'; sim.released = false; sync(); },
+  view(on) {
+    if (on) { if (sim.run) sim.once = true; if (held || focus || watch) closeCard(); if (panel) openPanel(false); if (document.pointerLockElement) document.exitPointerLock(); span = [.95, -.78]; fly('test'); }
+    else if (focus && focus.id === 'test') { const z = cutTo; focus = null; if (z !== null) cutIt(null); back(); }
+  }
+};
 function around(dt) {
   if (!entered) return; clock += dt; if (folk) folk.tick(dt, me);
   if (folk && folk.g.visible) ME.others.forEach((o, i) => { const t = (clock + i * 6.5) % 15, s = o.st ||= { open: 1, eject: 0, fill: 1, screwX: .22, turn: 0, showPart: false };
@@ -580,7 +603,7 @@ function around(dt) {
 function showFolk(on) { if (!folk) return; folk.g.visible = on; $('folkBtn').textContent = on ? 'Hide people' : 'Show people'; }
 function frame(ts, once) {
   const raw = last ? (ts - last) / 1000 : 0, dt = Math.min(.09, raw); last = ts; const now = ts / 1000, r = solve();
-  if (entered && !focus && !panel && !held) walk(dt); const Tn = drive(r, dt); moveCut(dt); place(dt); around(dt); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
+  if (entered && !focus && !panel && !held) walk(dt); const Tn = drive(r, dt); if (test && test.on && (held || panel || swap || watch || !focus || focus.id !== 'test')) test.close(true); moveCut(dt); place(dt); around(dt); if (test) test.tick(); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
   camera.updateMatrixWorld(); floor.update(renderer, scene, camera); renderer.render(scene, camera);
   if (!once) { frames++; slow += raw; if (frames === 50) { const a = slow / 50; if (a > .034 && ratio > .7) { ratio = Math.max(.7, ratio * .78); size(); } else if (a > .034 && floor.on) { floor.on = false; floor.u.kR.value = 0; } else if (a > .045 && folk && folk.g.visible) showFolk(false); frames = 0; slow = 0; } requestAnimationFrame(frame); }
 }
@@ -598,7 +621,8 @@ async function boot() {
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 30 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 5; scene.add(sun, sun.target);
   setX(false); sync(); ME.solid(0); camera.position.set(0, 1.7, 3); camera.updateMatrixWorld(); renderer.compile(scene, camera); ME.solid(null);
   const h = new URLSearchParams(location.hash.slice(1)).get('part'); if (h && VIEW[h]) $('go').addEventListener('click', () => setTimeout(() => openCard(h), 60)); $('go').disabled = false; $('go').textContent = 'Walk in'; $('intro').classList.add('ready');
-  if (Q.has('test')) { window.T = { sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, A, get CT() { return CT; }, get tp() { return tp; }, stepUp, act, get hovZ() { return hovZ; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; }, get folk() { return folk; } }; frame(16, true); window.ready = 1; }
+  test = thicknessTest(testHooks);
+  if (Q.has('test')) { window.T = { get test() { return test; }, sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, A, get CT() { return CT; }, get tp() { return tp; }, stepUp, act, get hovZ() { return hovZ; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; }, get folk() { return folk; } }; frame(16, true); window.ready = 1; }
   else requestAnimationFrame(frame);
   /* people come in once the hall is ready; without them everything else works the same */
   import('./people.js').then(m => m.crew(scene, T, ME.others)).then(f => { folk = f; $('folkBtn').hidden = false; $('folkBtn').onclick = () => showFolk(!f.g.visible); if (window.T) window.T.crewReady = 1; }).catch(e => console.warn('people not loaded', e));

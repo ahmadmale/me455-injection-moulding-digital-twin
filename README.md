@@ -332,6 +332,11 @@ thumb looks.
   the machine runs again. The service post in front has START, STOP, CUT OPEN, X-RAY and WATCH A PART,
   the inspection stand has CHECK THE LAST PART and the machine manual, and the conveyor has its own speed
   switch. The signal tower shows green when running, amber when it waits and red for guard or emergency stop.
+- **Thickness test** (T, or the button at the bottom left). One input, one timer, the outputs in large
+  numbers. Press *1.5 mm*, then *Start*: the machine makes one shot while the clock runs. Press *3.0 mm*
+  and *Start* again. The table then compares both runs and gives the reason for each change. Expected with
+  the default lid: 32.2 and 7.5 MPa filling pressure, 2.52 and 10.07 s cooling, 6.72 and 13.07 s cycle,
+  1071 and 551 parts per hour, 51.4 t clamp force in both.
 - **Run it.** Press START on the machine's own control panel. Its screen plots the calculated
   cavity pressure. The toggle folds, the screw strokes, the parts fill, cool, drop onto the
   conveyor and collect in the crate, all on the solver's times.
