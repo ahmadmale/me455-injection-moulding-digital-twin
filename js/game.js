@@ -93,7 +93,7 @@ const flashOf = r => r.F_clamp_t > r.machine.tonnage && shortOf(r) >= 1;   /* a 
 const build = r => { ME.R.res = r; ME.R.parts.forEach((m, i) => { if (ME.R.p && ME.R.p.at[i]) dress(m.material, ME.R.p, r.key, i + 1, r); }); ME.R.setProduct(r.geo, r.n_cav, r.key, flashOf(r)); fitted(); };
 
 /* ------------------------------------------------------------ the cycle */
-const sim = { run: false, t: 0, shots: 0, made: 0, stage: 'IDLE', f: 0, door: 0, doorTo: 0, speed: 1, belt: 1, released: false, turn: 0, once: false, mode: 'auto' };
+const sim = { run: false, t: 0, shots: 0, made: 0, stage: 'IDLE', f: 0, door: 0, doorTo: 0, speed: 1, belt: 1, released: false, turn: 0, once: false, left: 0, mode: 'auto' };
 const man = { open: 1, screw: 1, ej: 0, toOpen: 1, toScrew: 1, toEj: 0, fill: 0, cool: 0, hold: 0, hot: false, spent: false };
 function stageAt(r, t) {
   let a = 0;
@@ -150,7 +150,7 @@ const st = { open: 1, eject: 0, fill: 0, screwX: .2, turn: 0, showPart: false };
 function drive(r, dt) {
   const T = r.t_cycle;
   sim.door += clamp(sim.doorTo - sim.door, -dt * 1.1, dt * 1.1); ME.door(ease(sim.door));
-  if (sim.run) { sim.t += dt * sim.speed * (watch && sim.stage === 'FILLING' ? .4 : 1); if (sim.t >= T) { sim.shots++; sim.released = false; if (sim.once) { sim.once = false; sim.run = false; sim.t = 0; sim.stage = 'IDLE'; sync(); } else sim.t = sim.t % T; } }
+  if (sim.run) { sim.t += dt * sim.speed * (watch && sim.stage === 'FILLING' ? .4 : 1); if (sim.t >= T) { sim.shots++; sim.released = false; if (sim.left && !--sim.left) sim.once = true; if (sim.once) { sim.once = false; sim.run = false; sim.t = 0; sim.stage = 'IDLE'; sync(); } else sim.t = sim.t % T; } }
   if (swap) swapping(dt); else if (sim.mode === 'man') return byHand(r, dt);
   if (sim.run || sim.stage !== 'IDLE') { const s = stageAt(r, sim.t); sim.stage = s.n; sim.f = s.f; }
   const { stage: n, f } = sim; let Tn = r.T_mould;
@@ -581,15 +581,16 @@ let folk = null, clock = 0;
 let test = null;
 const testHooks = {
   get: () => num('h', .5, 6), cut: () => cutTo !== null,
-  inside() { if (ME.isX) setX(false); const on = cutTo === null, z = focus.z0; fly('test'); focus.z0 = z; if (on) focus.v = VIEW.testIn; cutIt(on ? 0 : null); }, clock: () => ({ t: sim.t, shots: sim.shots, run: sim.run }),
+  inside() { if (ME.isX) setX(false); const on = cutTo === null, z = focus.z0; fly('test'); focus.z0 = z; if (on) focus.v = VIEW.testIn; cutIt(on ? 0 : null); }, clock: () => ({ t: sim.t, shots: sim.shots, run: sim.run, out: sim.released }),
   setting(v) { const s = String(+v.toFixed(1)); if (+$('h').value !== +s) $('h').value = s; return solve(); },
-  facts: () => { const r = cached; return `${making().name.toLowerCase()}, ${r.mat.name.replace(/ \(.*/, '').toLowerCase()}, melt ${r.T_melt} °C, mould ${r.T_mould} °C, holding ${(r.p_hold / 1e6).toFixed(0)} MPa`; },
+  rest: () => IDS.filter(i => i !== 'h').map(i => $(i).value).join('|'), leave() { sim.left = 0; if (sim.run) sim.once = true; },
+  facts: () => { const r = cached; return `${r.mat.name.replace(/ \(.*/, '').toLowerCase()}, melt ${r.T_melt} °C, mould ${r.T_mould} °C, hold ${(r.p_hold / 1e6).toFixed(0)} MPa`; },
   warn: r => !r.coolingValid ? 'The part never cools to its demoulding temperature with these settings.' : shortOf(r) < 1 ? `Too thin: the melt freezes when the mould is only ${(shortOf(r) * 100).toFixed(0)} % full.` : flashOf(r) ? 'The clamp cannot hold the mould shut: plastic squeezes out as flash.' : '',
-  begin() {
+  begin(n) {
     if (estop) { toast('Release the emergency stop first.'); return false; } if (swap || !cached.coolingValid) return false; if (sim.mode === 'man') setMode('auto');
-    sim.doorTo = sim.door = 0; ME.door(0); setSpeed(1); sim.t = 0; sim.stage = 'CLOSING'; sim.released = false; sim.once = true; sim.run = true; sync(); return true;
+    sim.doorTo = sim.door = 0; ME.door(0); setSpeed(1); sim.t = 0; sim.stage = 'CLOSING'; sim.released = false; sim.once = false; sim.left = n; sim.run = true; sync(); return true;
   },
-  stop() { sim.run = sim.once = false; sim.t = 0; sim.stage = 'IDLE'; sim.released = false; sync(); },
+  stop() { sim.run = sim.once = false; sim.left = 0; sim.t = 0; sim.stage = 'IDLE'; sim.released = false; sync(); },
   view(on) {
     if (on) { if (sim.run) sim.once = true; if (held || focus || watch) closeCard(); if (panel) openPanel(false); if (document.pointerLockElement) document.exitPointerLock(); span = [.95, -.78]; fly('test'); }
     else if (focus && focus.id === 'test') { const z = cutTo; focus = null; if (z !== null) cutIt(null); back(); }
@@ -601,9 +602,11 @@ function around(dt) {
     s.open = t < 2 ? 1 - ease(t / 2) : t < 10.5 ? 0 : t < 12.5 ? ease((t - 10.5) / 2) : 1; s.eject = t < 13 ? 0 : t < 13.6 ? ease((t - 13) / .6) : 1 - ease((t - 13.6) / 1.4); s.showPart = t > 3 && t < 13.5; s.screwX = t < 2 ? .22 : t < 3.2 ? .22 - .17 * (t - 2) / 1.2 : t < 6 ? .05 : Math.min(.22, .05 + .17 * (t - 6) / 3); if (t > 6 && t < 9) s.turn -= dt * 9; pose(o.R, s); });
 }
 function showFolk(on) { if (!folk) return; folk.g.visible = on; $('folkBtn').textContent = on ? 'Hide people' : 'Show people'; }
+/* an order runs on real seconds: if the picture stutters, or the tab was in the background, the machine catches up */
+function onTime(r, s) { let Tn, left = Math.min(s, 3600); do { const d = Math.min(.05, left); Tn = drive(r, d); left -= d; } while (left > 1e-6); return Tn; }
 function frame(ts, once) {
   const raw = last ? (ts - last) / 1000 : 0, dt = Math.min(.09, raw); last = ts; const now = ts / 1000, r = solve();
-  if (entered && !focus && !panel && !held) walk(dt); const Tn = drive(r, dt); if (test && test.on && (held || panel || swap || watch || !focus || focus.id !== 'test')) test.close(true); moveCut(dt); place(dt); around(dt); if (test) test.tick(); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
+  if (entered && !focus && !panel && !held) walk(dt); const Tn = test && test.live ? onTime(r, raw) : drive(r, dt); if (test && test.on && (held || panel || swap || watch || !focus || focus.id !== 'test')) test.close(true); moveCut(dt); place(dt); around(dt); if (test) test.tick(); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
   camera.updateMatrixWorld(); floor.update(renderer, scene, camera); renderer.render(scene, camera);
   if (!once) { frames++; slow += raw; if (frames === 50) { const a = slow / 50; if (a > .034 && ratio > .7) { ratio = Math.max(.7, ratio * .78); size(); } else if (a > .034 && floor.on) { floor.on = false; floor.u.kR.value = 0; } else if (a > .045 && folk && folk.g.visible) showFolk(false); frames = 0; slow = 0; } requestAnimationFrame(frame); }
 }
