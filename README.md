@@ -8,7 +8,7 @@
 | Ahmed Emad Malek | 2326841 |
 | Hasan Mücahit Akdoğan | 2518454 |
 
-### ▶ [Open the live factory](https://claude.ai/artifact/1H4wSHMqspwbRSLZqNwwDB)
+### ▶ [Open the live factory](https://claude.ai/artifact/5eEaRBLH3WAi2AQwEz54Dw)
 
 Nothing to install. It can take up to half a minute to appear. Click **Walk in**, then press **T** for the
 mould trial (1.5 mm against 3.0 mm) or **M** for the menu. To run it from this repository instead, see section 1.
@@ -287,6 +287,7 @@ js/revolve.js           the round parts (cup, thermos cap, gear) and the steel t
 js/cut.js               cutting solids open and drawing the cut faces
 js/skin.js              projects the painted elevations back onto that geometry
 js/world.js             the hall, floor reflections, props and the line of machines
+js/pellets.js           the plastic: box, hose, hopper level, emptying, refilling and purging
 js/people.js            the crew: walking, working, giving way (loads after the page is ready)
 assets/world/           painted surfaces for the hall and the machine (see §9)
 assets/people/          six workers and their recorded movements (see §9)
@@ -331,6 +332,12 @@ thumb looks.
   | Thermos cap | base disc + unrolled wall | cores turned out of the thread by a rack and gears |
   | Gear wheel | disc of the web's thickness | ejector pins on the web |
 
+- **The pellets change too.** After the mould, the plastic is changed: the machine opens, the old pellets run
+  out of the hopper, a box of the new ones is brought and sucked up, and the screw pushes the old melt out of
+  the barrel. Gear wheel (PP to PE-HD) shows it best. If the plastic and colour are the same, the pellets stay.
+  To change only the plastic, click the pellet box and choose PP, PS, PE-HD, PE-LD or PVC on the touchscreen;
+  the model then calculates with that material's data and typical temperatures. The change itself is an
+  animation: its duration is not calculated and is not part of the cycle time.
 - **Press the real buttons.** Everything can be worked from inside the hall; the on-screen menu is only a
   shortcut. The control panel beside the yellow door has a touchscreen (RUN, PRODUCT, SET, CHARTS, MODEL, MOULD TRIAL)
   and START, STOP, GUARD DOOR, an AUTO/HAND switch and an emergency stop that has to be released before

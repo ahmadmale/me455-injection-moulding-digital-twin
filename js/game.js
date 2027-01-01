@@ -13,6 +13,7 @@ import { PRODUCTS, KEYS, FLOW } from './catalog.js';
 import { Cut, cutTwin, Faces, CAP_LAYER } from './cut.js';
 import { buildControls, Touch } from './controls.js';
 import { thicknessTest } from './thickness.js';
+import { buildPellets, HEAT, BOX, SHORT } from './pellets.js';
 import { HALL, BLOCKERS, RACK, loadTextures, buildHall, Floor, buildProps, buildMachines, buildTooling, crateGeo } from './world.js';
 
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search);
@@ -224,11 +225,11 @@ const A = {
   door: () => toggleDoor(), mode: () => { setMode(sim.mode === 'man' ? 'auto' : 'man'); if (tp) tp.page = 'run'; toast(sim.mode === 'man' ? 'By hand: use the buttons on the screen.' : 'Automatic: press START.'); },
   estop() { estop = !estop; if (estop && sim.run) start(); toast(estop ? 'Emergency stop. Press the red button again to release it.' : 'Emergency stop released.'); },
   cut: () => toggleCut(), xray: () => setX(!ME.isX), watch: () => estop ? A.start() : watchOne(), last: () => $('lastBtn').onclick(), parts: () => openCard('mould-core'),
-  belt() { beltAt = (beltAt + 1) % 3; $('belt').value = beltAt; $('belt').oninput(); }, change: k => changeTo(k), settings: () => openPanel(true), trial: { choose: v => test.choose(v), thicker: d => test.thicker(d), amount: n => test.amount(n), step: d => test.step(d), go: () => test.go(), clear: () => test.clear(), show: m => test.show(m) }, model: () => { location.href = 'dashboard.html'; },
+  belt() { beltAt = (beltAt + 1) % 3; $('belt').value = beltAt; $('belt').oninput(); }, change: k => changeTo(k), pellets: k => changePellets(k), settings: () => openPanel(true), trial: { choose: v => test.choose(v), thicker: d => test.thicker(d), amount: n => test.amount(n), step: d => test.step(d), go: () => test.go(), clear: () => test.clear(), show: m => test.show(m) }, model: () => { location.href = 'dashboard.html'; },
   hand(id, v) { if (estop) return toast('Release the emergency stop first.'); $(id).value = v; lever(); },
   set(id, d) { const e = $(id), v = clamp(Math.round(((parseFloat(e.value) || 0) + d) / Math.abs(d)) * Math.abs(d), +e.min, +e.max); e.value = +v.toFixed(2); e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); },
   value: id => id === 'ncav' ? $('ncav').value : $(id + 'V').textContent,
-  state: () => ({ run: sim.run, stage: sim.stage, made: sim.made, guard: guardOpen(), mode: sim.mode, cut: cutTo !== null, x: ME.isX, watch: !!watch, belt: sim.belt, estop, swap: !!swap, r: cached, Tn: live.Tn ?? 25, say: live.say || '', trial: test && test.view(), prod: $('prod').value, thumb: thumbs[$('prod').value],
+  state: () => ({ run: sim.run, stage: sim.stage, made: sim.made, guard: guardOpen(), mode: sim.mode, cut: cutTo !== null, x: ME.isX, watch: !!watch, belt: sim.belt, estop, swap: swap && swapName(), mat: $('mat').value, mats: Object.keys(DB.materials), r: cached, Tn: live.Tn ?? 25, say: live.say || '', trial: test && test.view(), prod: $('prod').value, thumb: thumbs[$('prod').value],
     now: sim.stage === 'IDLE' || sim.mode === 'man' ? undefined : sim.t - cached.t_close, hand: ['lvMould', 'lvScrew', 'lvPin'].map(i => +$(i).value), colors: [...document.querySelectorAll('#swatch button')].map((b, i) => ({ hex: b.dataset.c, name: NAMES[i], act: () => b.click() })) })
 };
 const atPanel = () => !!focus && focus.id === 'hmi' && !panel && !$('card').classList.contains('on');
@@ -317,7 +318,7 @@ function hover(force) {
   const c = locked || !mouse ? { x: 0, y: 0 } : { x: mouse.x / W * 2 - 1, y: 1 - mouse.y / H * 2 }; if (!locked && mouse && mouse.ui) return setHover(null);
   camera.updateMatrixWorld(); ray.setFromCamera(c, camera); let o = null;
   const near = CT ? ray.intersectObjects(CT.pickable, false)[0] : null, zone = near && near.object.userData.part === 'screen' ? tp.at(near.uv) : null; if (tp) tp.over = zone ? zone.id : null; hovZ = zone;
-  for (const h of ray.intersectObjects([ME.g, ...TOOLS.hits.filter(x => x.parent.visible), ...free.filter(f => f.no).map(f => f.m)], true)) { const p = h.object.userData.part; if (near && near.distance < h.distance + .03) { o = near.object; break; } if (p === 'screen' || p === 'btn') continue; if (p === 'made' || p === 'rack') { o = h.object; break; } if (ME.cutZ !== null && h.point.z > ME.cutZ + .002 && !ME.whole(h.object)) continue; if (!h.object.visible || !p || p === 'guard' || !INFO[p]) continue; if (ME.isX && h.object.userData.group && h.object.material.transparent) continue; o = h.object; break; }
+  for (const h of ray.intersectObjects([ME.g, PEL.box, ...TOOLS.hits.filter(x => x.parent.visible), ...free.filter(f => f.no).map(f => f.m)], true)) { const p = h.object.userData.part; if (near && near.distance < h.distance + .03) { o = near.object; break; } if (p === 'screen' || p === 'btn') continue; if (p === 'made' || p === 'rack' || p === 'pellets') { o = h.object; break; } if (ME.cutZ !== null && h.point.z > ME.cutZ + .002 && !ME.whole(h.object)) continue; if (!h.object.visible || !p || p === 'guard' || !INFO[p]) continue; if (ME.isX && h.object.userData.group && h.object.material.transparent) continue; o = h.object; break; }
   if (!o && near) o = near.object; if (atPanel() && o && !['btn', 'screen'].includes(o.userData.part)) o = null; setHover(o); if (o && (o.userData.part === 'screen' || o.userData.part === 'btn')) $('look').textContent = nameOf(o);
   if (atPanel() && hov === 'screen') $('prompt').classList.remove('on');   /* the buttons on the screen carry their own names */
 }
@@ -326,11 +327,11 @@ function setHover(m) {
   if (m === hovM) return; if (hovM && hovM.material.emissive && hovM.userData.e) { hovM.material.emissive.copy(hovM.userData.e); hovM.material.emissiveIntensity = hovM.userData.ei; }
   hovM = m; hov = m ? m.userData.part : null;
   if (m && m.material.emissive && hov !== 'melt' && hov !== 'made' && hov !== 'btn') { m.userData.e = m.material.emissive.clone(); m.userData.ei = m.material.emissiveIntensity; m.material.emissive.copy(outline); m.material.emissiveIntensity = .16; }
-  const pr = $('prompt').style, free = !locked && mouse && !touch; pr.left = free ? clamp(mouse.x, 110, W - 110) + 'px' : ''; pr.top = free ? Math.min(mouse.y + 28, H - 46) + 'px' : ''; $('prompt').classList.toggle('on', !!hov); if (hov && hov !== 'btn' && hov !== 'screen') { $('look').textContent = hov === 'rack' ? 'Fit this mould: ' + PRODUCTS[m.userData.k].name : hov === 'made' ? `Pick up part no. ${m.userData.free.no}` : hov === 'hmi' ? 'Use the control panel' : hov === 'guardframe' && m.userData.group === 'door' ? (sim.doorTo ? 'Close the guard door' : 'Open the guard door') : INFO[hov].name; }
+  const pr = $('prompt').style, free = !locked && mouse && !touch; pr.left = free ? clamp(mouse.x, 110, W - 110) + 'px' : ''; pr.top = free ? Math.min(mouse.y + 28, H - 46) + 'px' : ''; $('prompt').classList.toggle('on', !!hov); if (hov && hov !== 'btn' && hov !== 'screen') { $('look').textContent = hov === 'pellets' ? `${kind(PEL.now.k)} pellets: change the plastic` : hov === 'rack' ? 'Fit this mould: ' + PRODUCTS[m.userData.k].name : hov === 'made' ? `Pick up part no. ${m.userData.free.no}` : hov === 'hmi' ? 'Use the control panel' : hov === 'guardframe' && m.userData.group === 'door' ? (sim.doorTo ? 'Close the guard door' : 'Open the guard door') : INFO[hov].name; }
   canvas.style.cursor = hov ? 'pointer' : 'grab';
 }
 function act() {
-  if ((focus && !atPanel()) || panel || held) return; if (!hov) return; if (hov === 'btn') { click(); return CT.press(hovM.userData.b); } if (hov === 'screen') { if (!reachable()) return stepUp(); if (hovZ) { click(); tp.press(hovZ); scrT = -1; } return; } if (hov === 'made') return hold(hovM.userData.free); if (hov === 'rack') return changeTo(hovM.userData.k); if (hov === 'hmi') return stepUp();
+  if ((focus && !atPanel()) || panel || held) return; if (!hov) return; if (hov === 'btn') { click(); return CT.press(hovM.userData.b); } if (hov === 'screen') { if (!reachable()) return stepUp(); if (hovZ) { click(); tp.press(hovZ); scrT = -1; } return; } if (hov === 'made') return hold(hovM.userData.free); if (hov === 'rack') return changeTo(hovM.userData.k); if (hov === 'pellets') { tp.page = 'set'; return stepUp(); } if (hov === 'hmi') return stepUp();
   if (hovM.userData.group === 'door') return toggleDoor(); openCard(hov);
 }
 function stepUp() { fly('hmi'); if (document.pointerLockElement) document.exitPointerLock(); document.body.classList.add('atpanel'); }
@@ -448,7 +449,7 @@ function mode(i) { if (held && held.m) held.m.material.u.uMode.value = i; ['mTem
 /* ------------------------------------------------------------ changing the mould
    Every product has its own mould. The old one is closed, lifted out by the crane and put
    in the rack; the new one takes its place and brings its own settings. */
-let TOOLS = null; const thumbs = {}, away = []; const HIGH = 3.42;
+let TOOLS = null, PEL = null; const thumbs = {}, away = []; const HIGH = 3.42;
 function fitted() { if (!TOOLS) return; for (const k of KEYS) if (!swap) { TOOLS.blocks[k].visible = k !== $('prod').value; TOOLS.blocks[k].position.copy(TOOLS.slot(k)); TOOLS.blocks[k].rotation.y = Math.PI / 2; } document.querySelectorAll('#prods button').forEach(b => { b.classList.toggle('on', b.dataset.k === $('prod').value); }); const q = making(); $('prodInfo').innerHTML = `<p>${q.flow}</p><p><b>Mould:</b> ${q.tool}</p><p><b>Getting it out:</b> ${q.eject}</p>`; }
 function apply(k) {                                          /* load the settings that belong to the mould */
   const q = PRODUCTS[k]; keepSample(); $('prod').value = k; for (const [id, v] of Object.entries({ ...q.geo, ...q.set })) $(id).value = v;
@@ -460,10 +461,11 @@ function keepSample() {                                      /* one of the old p
 }
 function hoses(on) { ME.R.g.traverse(o => { if (o.isMesh && o.userData.part === 'cool' && !ME.R.lines.includes(o)) o.visible = on; }); }
 function tool(on) { if (on) { away.forEach(o => { o.visible = true; }); away.length = 0; return; } ME.R.g.traverse(o => { if (o.isMesh && o.visible && ['mould-cav', 'mould-core', 'cool', 'pin', 'sprue'].includes(o.userData.part)) { o.visible = false; away.push(o); } }); }
+function clearForSwap() { if (sim.mode === 'man') setMode('auto'); if (held) letGo(); if (watch) endWatch(); if (panel) openPanel(false); if (focus) closeCard(); if (ME.isX) setX(false); cutTo = cutNow = null; ME.solid(null); under.forEach(([m, o]) => { m.opacity = o; }); if (document.pointerLockElement) document.exitPointerLock(); }
 function changeTo(k) {
   if (swap || !PRODUCTS[k]) return; if (k === $('prod').value) return toast(PRODUCTS[k].name + ' is already in the machine.');
-  if (sim.mode === 'man') setMode('auto'); if (held) letGo(); if (watch) endWatch(); if (panel) openPanel(false); if (focus) closeCard(); if (ME.isX) setX(false); cutTo = cutNow = null; ME.solid(null); under.forEach(([m, o]) => { m.opacity = o; }); if (document.pointerLockElement) document.exitPointerLock();
-  const open = sim.stage === 'IDLE' ? 1 : st.open; sim.run = false; sim.once = false; sim.t = 0; sim.stage = 'IDLE'; sim.released = false; sync(); swap = { from: $('prod').value, to: k, i: 0, t: 0, open, o0: open, say: '', done: 0 }; sim.doorTo = 1; document.body.classList.add('film', 'swap'); fly('tie'); focus.v = [[.5, 2.25, 2.7], [-.99, 1.65, 0]];
+  clearForSwap();
+  const q = PRODUCTS[k], open = sim.stage === 'IDLE' ? 1 : st.open; sim.run = false; sim.once = false; sim.t = 0; sim.stage = 'IDLE'; sim.released = false; sync(); swap = { from: $('prod').value, to: k, i: 0, t: 0, clock: 0, open, o0: open, say: '', done: 0, mould: 1, k0: PEL.now.k, k1: q.set.mat, T0: +$('Tm').value, T1: q.set.Tm, ...plan([...MOULD, ...(PEL.now.k === q.set.mat && PEL.now.c.equals(new THREE.Color(q.color)) ? SAME : PELLETS), ...READY]) }; sim.doorTo = 1; document.body.classList.add('film', 'swap'); fly('tie'); focus.v = [[.5, 2.25, 2.7], [-.99, 1.65, 0]];
 }
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 /* where a mould is on its way: 0 in the rack, 1 pulled out, 2 up, 3 over the machine, 4 in it */
@@ -472,7 +474,7 @@ function along(k, u) {
   b.position.lerpVectors(P[i], P[i + 1], f); b.rotation.y = i < 2 ? Math.PI / 2 : i > 2 ? 0 : Math.PI / 2 * (1 - f); b.visible = true; const out = u > .97; TOOLS.crane(b.position.x, out ? b.position.y + .87 : Math.max(b.position.y + .87, 3.3), b.position.z, b.rotation.y, out); return b.position;
 }
 const hookTo = (a, b, f) => { const q = V3().lerpVectors(a, b, ease(f)); TOOLS.crane(q.x, q.y, q.z, Math.PI / 2 * (b.x < -3 ? ease(f) : 1 - ease(f)), false); return q; };
-const STEPS = [
+const MOULD = [
   [1.1, w => `Taking out the ${PRODUCTS[w.from].name.toLowerCase()} mould. First it is closed, so that it travels as one block.`, (w, f) => { w.open = w.o0 * (1 - ease(f)); hookTo(V3(RACK.x + 1.15, 4.4, RACK.z), V3(-.99, 4.2, 0), f); }],
   [1.0, () => 'Water hoses off, crane hooked on.', (w, f) => { if (!w.h) { w.h = 1; hoses(false); } hookTo(V3(-.99, 4.2, 0), V3(-.99, AX + .87, 0), f); }],
   [1.5, () => 'The crane lifts the old mould out between the tie bars.', (w, f) => { if (!w.b) { w.b = 1; tool(false); } w.at = along(w.from, 4 - f); }],
@@ -482,20 +484,42 @@ const STEPS = [
   [1.7, w => PRODUCTS[w.to].tool, (w, f) => { w.at = along(w.to, 2 * f); }],
   [2.2, w => PRODUCTS[w.to].eject, (w, f) => { w.at = along(w.to, 2 + f); }],
   [1.6, () => 'Down between the tie bars and bolted to both platens.', (w, f) => { w.at = along(w.to, 3 + f); }],
-  [1.1, () => 'Hoses on, crane away. The settings for this mould are loaded.', (w, f) => { if (!w.n) { w.n = 1; tool(true); TOOLS.blocks[w.to].visible = false; apply(w.to); hoses(false); } if (f > .5 && !w.k) { w.k = 1; hoses(true); } hookTo(V3(-.99, AX + .87, 0), V3(-.99, 4.4, 0), f); }],
-  [1.3, w => `Ready to make: ${PRODUCTS[w.to].name.toLowerCase()}.`, (w, f) => { w.open = ease(f); sim.doorTo = 0; hookTo(V3(-.99, 4.4, 0), V3(RACK.x + 1.15, 4.4, RACK.z), f); }]
-], LONG = STEPS.reduce((a, s) => a + s[0], 0);
-function swapping(dt) {
-  const w = swap; w.t += dt * Math.max(1, sim.speed); let [d, say, go] = STEPS[w.i]; w.say = say(w);
-  while (w.t >= d) { go(w, 1); w.t -= d; if (++w.i >= STEPS.length) return endSwap(); [d, say, go] = STEPS[w.i]; w.say = say(w); }
-  go(w, w.t / d); let a = w.t; for (let i = 0; i < w.i; i++) a += STEPS[i][0]; w.done = a / LONG;
+  [1.1, () => 'Hoses on, crane away. The settings for this mould are loaded.', (w, f) => { if (!w.n) { w.n = 1; tool(true); TOOLS.blocks[w.to].visible = false; apply(w.to); hoses(false); } if (f > .5 && !w.k) { w.k = 1; hoses(true); } hookTo(V3(-.99, AX + .87, 0), V3(-.99, 4.4, 0), f); }]
+];
+/* the second half of a product change: the plastic. The old pellets run out, a new box is brought,
+   the new ones are sucked up, and the screw pushes the last of the old melt out of the barrel. */
+const kind = k => SHORT[k] || k, PELLETS = [
+  [1.5, w => w.k0 === w.k1 ? `Now the pellets. The new part is ${kind(w.k1)} too, but in another colour, so the old ones must come out.` : `Now the pellets. The machine still holds ${kind(w.k0)}, and the new part needs ${kind(w.k1)}.`, (w, f) => { if (!w.p) { w.p = 1; span = [.95, -.78]; cutIt(0); sim.doorTo = 0; } if (w.mould) hookTo(V3(-.99, 4.4, 0), V3(RACK.x + 1.15, 4.4, RACK.z), f); }],
+  [3.0, w => `The slide under the hopper opens and the old ${kind(w.k0)} pellets run out into a bin.`, (w, f) => PEL.drain(f, w.clock)],
+  [2.8, w => `The old box goes back to the store. A box of ${DB.materials[w.k1].name} pellets takes its place.`, (w, f) => PEL.boxes(f, w.k1, color)],
+  [3.2, w => `The hose sucks the new ${kind(w.k1)} pellets up into the hopper.`, (w, f) => PEL.fill(f, w.clock, color)],
+  [3.2, w => `The screw turns. The new plastic pushes the old melt out through the nozzle as waste. ${w.T0 === w.T1 ? `The barrel stays at ${w.T1} °C.` : `The barrel goes from ${w.T0} to ${w.T1} °C.`}`, (w, f) => { sim.turn -= .05 * Math.max(1, sim.speed); PEL.purge(f, color); }],
+  [1.4, w => w.k0 === w.k1 ? `New colour in. The plastic is still ${kind(w.k1)}, so the model keeps the same material data.` : `${kind(w.k1)} is in. The model now calculates with the ${kind(w.k1)} data.`, (w, f) => { if (!w.q) { w.q = 1; PEL.set(w.k1, color); PEL.clear(); cutIt(null); } }]
+], SAME = [[2.2, w => `The pellets stay: this part is also ${kind(w.k1)} in the same colour.`, (w, f) => { if (w.mould) hookTo(V3(-.99, 4.4, 0), V3(RACK.x + 1.15, 4.4, RACK.z), f); }]];
+const READY = [[1.3, w => `Ready to make: ${making().name.toLowerCase()}, in ${kind($('mat').value)}.`, (w, f) => { if (w.mould) w.open = ease(f); sim.doorTo = 0; }]];
+const plan = l => ({ list: l, long: l.reduce((a, s) => a + s[0], 0) });
+/* the same change without a new mould: only the plastic, with the temperatures that suit it */
+function changePellets(k) {
+  if (swap || !DB.materials[k] || !PEL) return; if (k === PEL.now.k) return toast(`${kind(k)} pellets are already in the hopper.`);
+  if (test && test.on) test.close(true); clearForSwap(); sim.run = false; sim.once = false; sim.t = 0; sim.stage = 'IDLE'; sim.released = false; sync(); const T0 = +$('Tm').value; loadPellets(k);
+  swap = { from: $('prod').value, to: $('prod').value, k0: PEL.now.k, k1: k, T0, T1: +$('Tm').value, i: 0, t: 0, clock: 0, open: 1, o0: 1, say: '', done: 0, ...plan([...PELLETS, ...READY]) }; document.body.classList.add('film', 'swap'); fly('hopper'); focus.v = PVIEW.map(q => [...q]);
 }
+function loadPellets(k) { const own = '#' + { PP: 'd3261c', PS: 'f2b20a', 'PE-HD': 'efeade', 'PE-LD': '26282c', PVC: '1457c8' }[k]; color = new THREE.Color(own); document.querySelectorAll('#swatch button').forEach(x => x.classList.toggle('sel', x.dataset.c === own)); $('mat').value = k; $('Tm').value = HEAT[k][0]; $('Tw').value = HEAT[k][1]; $('Te').value = DB.materials[k].T_eject; solve(); }
+const PVIEW = [[3.1, 2.25, 4.9], [1.95, 1.45, .4]], BVIEW = [[1.1, 2.15, 3.0], [.95, 1.72, 0]];
+function swapping(dt) {
+  const w = swap, L = w.list, v = dt * Math.max(1, sim.speed); w.t += v; w.clock += v; let [d, say, go] = L[w.i]; w.say = say(w);
+  while (w.t >= d) { go(w, 1); w.t -= d; if (++w.i >= L.length) return endSwap(); [d, say, go] = L[w.i]; w.say = say(w); }
+  go(w, w.t / d); w.pel = PELLETS.includes(L[w.i]) || SAME.includes(L[w.i]); let a = w.t; for (let i = 0; i < w.i; i++) a += L[i][0]; w.done = a / w.long;
+}
+const swapName = () => swap.pel || !swap.mould ? 'PELLET CHANGE' : 'MOULD CHANGE';
 function swapCam(dt) {
   const w = swap, v = focus && focus.v; if (!v) return; const a = w.i < 2 || w.i > 8 || !w.at ? TOOLS.home : w.at, q = clamp((a.x + .99) / -4.6, 0, 1), k = 1 - Math.exp(-dt * 2.6);
-  const p = [.55 - 2.2 * q, 2.35 + .1 * q, 2.75 + 2.6 * q], t = [a.x, a.y + (q > .02 && q < .98 ? .1 : 0), a.z]; for (let i = 0; i < 3; i++) { v[0][i] += (p[i] - v[0][i]) * k; v[1][i] += (t[i] - v[1][i]) * k * 1.5; }
+  let p = [.55 - 2.2 * q, 2.35 + .1 * q, 2.75 + 2.6 * q], t = [a.x, a.y + (q > .02 && q < .98 ? .1 : 0), a.z];
+  if (w.pel || !w.mould) [p, t] = PELLETS.indexOf(w.list[w.i]) === 4 ? BVIEW : PVIEW;
+  for (let i = 0; i < 3; i++) { v[0][i] += (p[i] - v[0][i]) * k; v[1][i] += (t[i] - v[1][i]) * k * 1.5; }
 }
 function endSwap() {                                         /* also what Skip does: everything where it belongs */
-  const w = swap; if (!w) return; tool(true); swap = null; if ($('prod').value !== w.to) apply(w.to); hoses(true); fitted(); sim.door = sim.doorTo = 0; TOOLS.crane(RACK.x + 1.15, 4.4, RACK.z, Math.PI / 2, false); document.body.classList.remove('film', 'swap'); focus = null; document.body.classList.remove('focus'); back(); me.pitch = me.pT = -.06; me.yT = me.yaw + Math.atan2(Math.sin(Math.atan2(me.x + .6, me.z) - me.yaw), Math.cos(Math.atan2(me.x + .6, me.z) - me.yaw)); toast(`${PRODUCTS[w.to].name}: mould fitted, settings loaded. Press Start, or watch one being made.`);
+  const w = swap; if (!w) return; tool(true); swap = null; if ($('prod').value !== w.to) apply(w.to); PEL.set($('mat').value, color); PEL.clear(); if (cutTo !== null) cutIt(null); hoses(true); fitted(); sim.door = sim.doorTo = 0; TOOLS.crane(RACK.x + 1.15, 4.4, RACK.z, Math.PI / 2, false); document.body.classList.remove('film', 'swap'); focus = null; document.body.classList.remove('focus'); back(); me.pitch = me.pT = -.06; me.yT = me.yaw + Math.atan2(Math.sin(Math.atan2(me.x + .6, me.z) - me.yaw), Math.cos(Math.atan2(me.x + .6, me.z) - me.yaw)); toast(w.mould ? `${PRODUCTS[w.to].name}: mould fitted, ${kind($('mat').value)} pellets in, settings loaded. Press Start, or watch one being made.` : `${kind(w.k1)} pellets in: melt ${$('Tm').value} °C, cooling now ${cached.t_cool.toFixed(1)} s. Press Start.`);
 }
 /* small pictures of the products, rendered from the same solids the machine makes */
 function portraits() {
@@ -554,7 +578,7 @@ $('cOpen').onclick = () => { if (held) { held.to = held.to > 0 ? 0 : .5; if (hel
 $('cCut').oninput = () => { const v = $('cCut').value / 100; if (held) { if (v && !held.to) { if (held.sel) pick(held.sel); held.aim = null; held.turn = held.open || .45; } held.to = held.cut = v; $('cOpen').textContent = v ? 'Close it' : 'Open it'; $('cOpen').classList.toggle('on', !v); } else { const z = span[0] + (span[1] - span[0]) * v; cutIt(v ? z : null); if (v) cutNow = z; } };
 $('cNames').onclick = () => { names = !names; $('cNames').textContent = names ? 'Hide names' : 'Show names'; if (held && held.sel) pick(held.sel); }; $('mTemp').onclick = () => mode(0); $('mStress').onclick = () => mode(1); $('mPlain').onclick = () => mode(2);
 $('mAuto').onclick = () => setMode('auto'); $('mMan').onclick = () => setMode('man'); for (const k of ['lvMould', 'lvScrew', 'lvPin']) $(k).oninput = lever;
-$('belt').oninput = () => { sim.belt = +$('belt').value; $('beltV').textContent = sim.belt ? sim.belt + '×' : 'stopped'; }; $('mat').addEventListener('change', () => { $('Te').value = DB.materials[$('mat').value].T_eject; });
+$('belt').oninput = () => { sim.belt = +$('belt').value; $('beltV').textContent = sim.belt ? sim.belt + '×' : 'stopped'; }; $('mat').addEventListener('change', () => { const k = $('mat').value; $('mat').value = PEL.now.k; changePellets(k); });
 document.querySelectorAll('#swatch button').forEach(b => { b.onclick = () => { color = new THREE.Color(b.dataset.c); document.querySelectorAll('#swatch button').forEach(x => x.classList.toggle('sel', x === b)); }; }); $('lookBtn').onclick = () => lock(true);
 function setSpeed(v) { sim.speed = v; $('speed').value = v; $('spV').textContent = v + '×'; } $('speed').oninput = () => setSpeed(+$('speed').value); $('go').onclick = enter;
 document.querySelectorAll('#bar button').forEach(b => b.addEventListener('click', () => { b.blur(); if (!focus && !panel) canvas.focus({ preventScroll: true }); }));
@@ -567,7 +591,7 @@ const SAY = {
 };
 let hudT = -1;
 function hud(r, Tn, now) {
-  if (now - hudT < .12) return; hudT = now; $('stage').textContent = swap ? 'MOULD CHANGE' : guardOpen() ? 'GUARD OPEN' : sim.stage === 'IDLE' ? 'READY' : sim.stage + (sim.run || sim.mode === 'man' ? '' : ' (paused)'); $('stage').dataset.s = swap ? 'SWAP' : guardOpen() ? 'GUARD' : sim.stage;
+  if (now - hudT < .12) return; hudT = now; $('stage').textContent = swap ? swapName() : guardOpen() ? 'GUARD OPEN' : sim.stage === 'IDLE' ? 'READY' : sim.stage + (sim.run || sim.mode === 'man' ? '' : ' (paused)'); $('stage').dataset.s = swap ? 'SWAP' : guardOpen() ? 'GUARD' : sim.stage;
   const say = swap ? swap.say : guardOpen() ? 'The machine cannot run until the door is closed.' : sim.mode === 'man' ? hint(r) : watch && watch.f ? 'Following your part along the conveyor.' : watch && watch.shut ? { FILLING: 'The front half of the mould is hidden here. Melt runs in from the centre, shown slowed down.', PACKING: SAY.PACKING(r), COOLING: `The heat leaves through the steel: ${sim.T.toFixed(0)} °C now, out at ${r.T_eject} °C.`, EJECTION: making().eject }[sim.stage] || SAY[sim.stage](r) : SAY[sim.stage](r); $('clock').textContent = say; $('mHint').textContent = say; const T = r.t_cycle; $('prog').style.width = (swap ? 100 * swap.done : sim.stage === 'IDLE' || sim.mode === 'man' ? 0 : 100 * sim.t / T) + '%'; $('hT0').textContent = r.T_mould + ' °C'; $('hT1').textContent = r.T_melt + ' °C';
   live.say = say; $('doorBtn').textContent = sim.doorTo ? 'Close guard' : 'Open guard';
   $('readout').innerHTML = [['Part temperature', Tn.toFixed(0), '°C'], ['Filling pressure', (r.p_gate / 1e6).toFixed(1), 'MPa'], ['Clamp force', r.F_clamp_t.toFixed(1), 't'], ['Cooling time', r.t_cool.toFixed(2), 's'], ['Cycle time', r.t_cycle.toFixed(2), 's'], ['Output', r.shotsPerHour.toFixed(0), '/h'], ['Shrinkage', (r.S_l * 100).toFixed(2), '%'], ['Filling time', r.t_fill.toFixed(2), 's'], ['Parts made', sim.made, '']].map(([a, b, c]) => `<div class="rd"><span>${a}</span><b>${b}<i>${c}</i></b></div>`).join('') + '<div class="src"><b>Calculated</b> by the solver. The machine and hall are a schematic model.</div>';
@@ -610,7 +634,7 @@ function showFolk(on) { if (!folk) return; folk.g.visible = on; $('folkBtn').tex
 function onTime(r, s) { let Tn, left = Math.min(s, 3600); do { const d = Math.min(.05, left); Tn = drive(r, d); left -= d; } while (left > 1e-6); return Tn; }
 function frame(ts, once) {
   const raw = last ? (ts - last) / 1000 : 0, dt = Math.min(.09, raw); last = ts; const now = ts / 1000, r = solve();
-  if (entered && !focus && !panel && !held) walk(dt); const Tn = test && test.live ? onTime(r, raw) : drive(r, dt); if (test && test.on && (held || panel || swap || watch || !focus || focus.id !== 'test')) test.close(true); moveCut(dt); place(dt); around(dt); if (test) test.tick(); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
+  if (entered && !focus && !panel && !held) walk(dt); const Tn = test && test.live ? onTime(r, raw) : drive(r, dt); if (test && test.on && (held || panel || swap || watch || !focus || focus.id !== 'test')) test.close(true); moveCut(dt); if (!swap) PEL.set($('mat').value, color); PEL.tick(cutNow !== null && cutNow < .34); place(dt); around(dt); if (test) test.tick(); hover(); if (CT) { const open = !focus || focus.id === 'hmi'; CT.show(open && !watch && !held, ME.cutZ === null && !watch); CT.tick(dt); } screen(r, Tn, now); hud(r, Tn, now);
   camera.updateMatrixWorld(); floor.update(renderer, scene, camera); renderer.render(scene, camera);
   if (!once) { frames++; slow += raw; if (frames === 50) { const a = slow / 50; if (a > .034 && ratio > .7) { ratio = Math.max(.7, ratio * .78); size(); } else if (a > .034 && floor.on) { floor.on = false; floor.u.kR.value = 0; } else if (a > .045 && folk && folk.g.visible) showFolk(false); frames = 0; slow = 0; } requestAnimationFrame(frame); }
 }
@@ -621,7 +645,7 @@ async function boot() {
   /* the hall lights the machines: capture it from where the machine stands */
   const es = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer); es.add(hall); const fl = new THREE.Mesh(floor.mesh.geometry, new THREE.MeshBasicMaterial({ map: T.floor })); es.add(fl);
   const grp = new THREE.Group(); grp.add(hall, fl); grp.position.set(0, -1.7, -2.5); es.add(grp); const env = pm.fromScene(es, 0, .1, 60).texture; scene.add(hall); scene.environment = env;
-  scene.add(floor.mesh); const props = buildProps(T, scene); ME = buildMachines(T, renderer, scene); build(cached); portraits(); TOOLS = buildTooling(ME.M, scene, KEYS, Object.fromEntries(KEYS.map(k => [k, signOf(k)])), props.blob); fitted(); tp = new Touch(ME.screen.cv, ME.screen.tex, A); CT = buildControls(ME, scene, props.blob, A);
+  scene.add(floor.mesh); const props = buildProps(T, scene); ME = buildMachines(T, renderer, scene); build(cached); portraits(); TOOLS = buildTooling(ME.M, scene, KEYS, Object.fromEntries(KEYS.map(k => [k, signOf(k)])), props.blob); fitted(); { let hp = null; ME.R.g.traverse(o => { if (o.isInstancedMesh && o.userData.part === 'hopper') hp = o; }); PEL = buildPellets(scene, hp, Object.fromEntries(Object.entries(DB.materials).map(([k, v]) => [k, v.name])), props.blob); PEL.set($('mat').value, color); BLOCKERS.push({ x0: BOX.x - .48, x1: BOX.x + .48, z0: BOX.z - .48, z1: BOX.z + .48 }); } tp = new Touch(ME.screen.cv, ME.screen.tex, A); CT = buildControls(ME, scene, props.blob, A);
   for (const z of [0, -8.5, -17]) { const l = [props.blob(-.7, z, 6.3, 1.75, .95), props.blob(2.4, z, 2.7, 1.75, .8)]; props.blob(-.98, z + 1.4, .9, 1.4, .5); if (!z) under = l.map(m => [m.material, m.material.opacity]); }
   crateBox = new THREE.Mesh(crateGeo(.6, .3, .42), props.crateMat); crateBox.position.set(Xp, .004, 2.13); crateBox.castShadow = crateBox.receiveShadow = true; crateBox.n = 0; scene.add(crateBox); props.blob(Xp, 2.13, .7, .5, .8);
   scene.add(new THREE.HemisphereLight(0xffffff, 0xc9c5bd, .55)); const sun = new THREE.DirectionalLight(0xfff3e0, 1.15); sun.position.set(-7, 11, 7.5); sun.target.position.set(0, 0, -1); sun.castShadow = true;
@@ -629,7 +653,7 @@ async function boot() {
   setX(false); sync(); ME.solid(0); camera.position.set(0, 1.7, 3); camera.updateMatrixWorld(); renderer.compile(scene, camera); ME.solid(null);
   const h = new URLSearchParams(location.hash.slice(1)).get('part'); if (h && VIEW[h]) $('go').addEventListener('click', () => setTimeout(() => openCard(h), 60)); $('go').disabled = false; $('go').textContent = 'Walk in'; $('intro').classList.add('ready');
   test = thicknessTest(testHooks);
-  if (Q.has('test')) { window.T = { get test() { return test; }, sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, A, get CT() { return CT; }, get tp() { return tp; }, stepUp, act, get hovZ() { return hovZ; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; }, get folk() { return folk; } }; frame(16, true); window.ready = 1; }
+  if (Q.has('test')) { window.T = { get test() { return test; }, sim, me, st, ME, frame, enter, openCard, closeCard, start, toggleDoor, openPanel, setX, camera, renderer, solve, scene, free, step: (n, d = 33) => { for (let i = 0; i < n; i++) frame(last + d, true); }, man, setMode, lever, changeTo, changePellets, get PEL() { return PEL; }, endSwap, get swap() { return swap; }, get TOOLS() { return TOOLS; }, A, get CT() { return CT; }, get tp() { return tp; }, stepUp, act, get hovZ() { return hovZ; }, watchOne, hold, takeOut, toggleCut, cutIt, mode, pick, get held() { return held; }, get watch() { return watch; }, get cutNow() { return cutNow; }, get focus() { return focus; }, get hov() { return hov; }, get locked() { return locked; }, get edge() { return edge; }, setMouse: (x, y) => { mouse = { x, y }; }, get folk() { return folk; } }; frame(16, true); window.ready = 1; }
   else requestAnimationFrame(frame);
   /* people come in once the hall is ready; without them everything else works the same */
   import('./people.js').then(m => m.crew(scene, T, ME.others)).then(f => { folk = f; $('folkBtn').hidden = false; $('folkBtn').onclick = () => showFolk(!f.g.visible); if (window.T) window.T.crewReady = 1; }).catch(e => console.warn('people not loaded', e));

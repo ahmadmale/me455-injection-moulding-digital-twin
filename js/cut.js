@@ -41,13 +41,14 @@ const FACE = {
     float fine=clamp(1.-fwidth(p.y)*700.,0.,1.), sh=.5+.5*sin(p.y*2.3+p.x*1.1+(cameraPosition.x+cameraPosition.y)*1.3+uDir);
     c*=.84+.15*sh+(r-.5)*.09*fine+(r2-.5)*.05;`,
   flat: '',
-  bore: `float g=smoothstep(1.25,.55,p.x); vec2 q=floor(p/.011); c=mix(mix(vec3(.80,.77,.70),vec3(.95,.93,.87),rnd(q)),vec3(1.,.52,.13),g);`
+  bore: `float g=smoothstep(1.25,.55,p.x); vec2 q=floor(p/.011); c=mix(mix(pel*.82,min(pel*1.06+.02,vec3(1.)),rnd(q)),vec3(1.,.52,.13),g);`
 };
+export const PLASTIC = { value: new THREE.Color(.95, .93, .87) };      /* colour of the pellets where the throat and the barrel are cut */
 let nth = 0;
 function faceMat(o) {
-  return new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { c0: { value: new THREE.Color(o.cap ?? 0xc4c9ce).convertLinearToSRGB() }, uDir: { value: nth++ % 2 ? 1 : -1 }, uO: { value: new THREE.Vector2() } },
+  return new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { c0: { value: new THREE.Color(o.cap ?? 0xc4c9ce).convertLinearToSRGB() }, uDir: { value: nth++ % 2 ? 1 : -1 }, uO: { value: new THREE.Vector2() }, pel: PLASTIC },
     vertexShader: 'uniform vec2 uO; varying vec2 p; void main(){ p=position.xy+uO; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: `uniform vec3 c0; uniform float uDir; varying vec2 p; float rnd(vec2 v){ return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453); } void main(){ vec3 c=c0; ${FACE[o.mode || 'metal']} gl_FragColor=vec4(c,1.); }`,
+    fragmentShader: `uniform vec3 c0, pel; uniform float uDir; varying vec2 p; float rnd(vec2 v){ return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453); } void main(){ vec3 c=c0; ${FACE[o.mode || 'metal']} gl_FragColor=vec4(c,1.); }`,
     stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ZeroStencilOp, stencilZFail: THREE.ZeroStencilOp, stencilZPass: THREE.ZeroStencilOp, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 * (o.lvl || 0) });
 }
 const count = (cut, side, op) => new THREE.MeshBasicMaterial({ side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: [cut.plane], stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
